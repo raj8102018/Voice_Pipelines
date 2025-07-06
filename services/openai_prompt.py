@@ -1,0 +1,1 @@
+"""This module contains the functionality that formats user input into a prompt for the OpenAI API."""
