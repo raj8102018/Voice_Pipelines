@@ -13,6 +13,6 @@ supabase: Client = create_client(url, key)
 response = (
     supabase.table("leads")
       .select("*")
-      .execute()
+      .execute()v 
 )
 print(response.data)  
