@@ -1,12 +1,10 @@
 """This module contains an example of using the Agents library"""
-import os
 from dotenv import load_dotenv
 load_dotenv()
 from agents import GuardrailFunctionOutput,InputGuardrail,InputGuardrailTripwireTriggered,Agent, Runner
 from openai.types.responses import ResponseTextDeltaEvent
 
 from pydantic import BaseModel
-
 class question_output(BaseModel):
     is_related: bool
     reasoning: str
@@ -53,7 +51,7 @@ async def main():
     except Exception as e:
         print(f"Guardrail blocked this input: {e}")
 
-    result = await Runner.run(triage_agent, "What is the bearing capacity of soil?.return a short answer")
+    result = await Runner.run(triage_agent, "who is karl terzaghi?")
     print(result.final_output)
     
 if __name__ == "__main__":
