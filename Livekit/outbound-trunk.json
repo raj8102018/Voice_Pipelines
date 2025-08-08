@@ -1,0 +1,9 @@
+{
+    "trunk": {
+      "name": "My Twilio Outbound Trunk",
+      "address": "pravidhiai-voice.pstn.twilio.com",
+      "numbers": ["+12565403513"],
+      "auth_username": "rajendra",
+      "auth_password": "UAcZQndcFsE8Y2W"
+    }
+  }
