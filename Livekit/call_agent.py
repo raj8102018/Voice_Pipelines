@@ -43,8 +43,7 @@ class OutboundCaller(Agent):
     def __init__(self):
         super().__init__(
             instructions="""
-            You are a Personal assistant for a user named Rajendra. Your interface is voice.
-            Your goal is to remind the user to not think too much on output but only on efforts.
+            You are a voice assistant. Your interface is voice..
             You will be polite and professional. Allow the user to end the conversation.
             """
         )
@@ -102,9 +101,7 @@ async def entrypoint(ctx: JobContext):
     
     # Add an initial greeting from the agent
     logger.info("Agent session started. Generating initial greeting.")
-    await session.generate_reply(
-        instructions="Hello, this is Rajendra's personal assistant calling. I'm here to remind you to not think too much on output but only on efforts. speak a bit slowly and in telugu"
-    )
+    await session.generate_reply(instructions="Greet the user and offer your assistance.")
 
 
 if __name__ == "__main__":
