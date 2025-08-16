@@ -2,12 +2,15 @@
     It handles all database operations related to leads, consent, and other entities.
     It uses the Supabase Python client to interact with the database."""
 import os
-from dotenv import load_dotenv
-from supabase import create_client, Client
-load_dotenv()
+import sys
 
-url: str = os.getenv("SUPABASE_URL")
-key: str = os.getenv("SUPABASE_KEY")
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+from shared.config import config
+
+from supabase import create_client, Client
+
+url: str = config.SUPABASE_URL
+key: str = config.SUPABASE_KEY
 supabase: Client = create_client(url, key)
 
 response = (

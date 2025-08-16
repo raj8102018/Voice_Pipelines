@@ -1,6 +1,9 @@
 """This module contains an example of using the Agents library"""
-from dotenv import load_dotenv
-load_dotenv()
+import sys
+import os
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 from agents import GuardrailFunctionOutput,InputGuardrail,InputGuardrailTripwireTriggered,Agent, Runner
 from openai.types.responses import ResponseTextDeltaEvent
 

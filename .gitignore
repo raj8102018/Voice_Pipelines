@@ -1,5 +1,4 @@
 .env
-my_env/
-real_env/
+voice_env/
 __pycache__
-livekit_env310/
+

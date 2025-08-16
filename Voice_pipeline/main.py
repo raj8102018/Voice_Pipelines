@@ -2,19 +2,19 @@
    It initializes routes, middleware, error handlers, and the database connection."""
 
 import os
+import sys
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+
+from shared.config import config
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 import logging
-from dotenv import load_dotenv
 
-# Load environment variables from .env
-load_dotenv()
-
-ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
-TRUSTED_HOSTS = os.getenv("TRUSTED_HOSTS", "*").split(",")
-DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+ALLOWED_ORIGINS = config.ALLOWED_ORIGINS.split(",") if hasattr(config, 'ALLOWED_ORIGINS') else ["*"]
+TRUSTED_HOSTS = config.TRUSTED_HOSTS.split(",") if hasattr(config, 'TRUSTED_HOSTS') else ["*"]
+DEBUG = config.DEBUG
 
 app = FastAPI(debug=DEBUG)
 

@@ -1,12 +1,13 @@
 """This module contains the functionality that formats user input into a prompt for the OpenAI API."""
 import os
+import sys
 import openai
 from typing import List, Dict, Optional
-from dotenv import load_dotenv
 
-load_dotenv()
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+from shared.config import config
 
-openai.api_key = os.getenv("OPENAI_API_KEY")
+openai.api_key = config.OPENAI_API_KEY
 
 DEFAULT_SYSTEM_PROMPT = "You are a helpful voice assistant."
 

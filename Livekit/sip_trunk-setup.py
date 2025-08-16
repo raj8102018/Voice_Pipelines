@@ -3,12 +3,14 @@ import logging
 import os
 import re
 import subprocess
-from dotenv import load_dotenv
+import sys
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 from twilio.rest import Client
-load_dotenv()
 
 def get_env_var(var_name):
-    value = os.getenv(var_name)
+    value = getattr(config, var_name, None)
     if value is None:
         logging.error(f"Environment variable '{var_name}' not set.")
         exit(1)
@@ -85,12 +87,11 @@ def create_dispatch_rule(trunk_sid):
     logging.info(f"Dispatch rule created: {result.stdout}")
 
 def main():
-    load_dotenv()
     logging.basicConfig(level=logging.INFO)
 
-    account_sid = get_env_var("TWILIO_ACCOUNT_SID")
-    auth_token = get_env_var("TWILIO_AUTH_TOKEN")
-    phone_number = get_env_var("TWILIO_PHONE_NUMBER")
+    account_sid = config.TWILIO_ACCOUNT_SID
+    auth_token = config.TWILIO_AUTH_TOKEN
+    phone_number = config.TWILIO_PHONE_NUMBER
     sip_uri = get_env_var("LIVEKIT_SIP_URI")
 
     client = Client(account_sid, auth_token)

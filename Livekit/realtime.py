@@ -1,13 +1,14 @@
-from dotenv import load_dotenv
+import sys
+import os
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 
+from shared.config import config
 from livekit import agents
 from livekit.agents import AgentSession, Agent, RoomInputOptions
 from livekit.plugins import (
     openai,
     noise_cancellation,
 )
-
-load_dotenv()
 
 
 class Assistant(Agent):
@@ -18,7 +19,8 @@ class Assistant(Agent):
 async def entrypoint(ctx: agents.JobContext):
     session = AgentSession(
         llm=openai.realtime.RealtimeModel(
-            voice="coral"
+            voice=config.TIER3_OPENAI_VOICE,
+            model=config.TIER3_OPENAI_MODEL
         )
     )
 
@@ -29,7 +31,7 @@ async def entrypoint(ctx: agents.JobContext):
             # LiveKit Cloud enhanced noise cancellation
             # - If self-hosting, omit this parameter
             # - For telephony applications, use `BVCTelephony` for best results
-            noise_cancellation=noise_cancellation.BVCTelephoney(),
+            noise_cancellation=noise_cancellation.BVCTelephony(),
         ),
     )
 

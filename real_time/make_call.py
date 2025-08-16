@@ -3,8 +3,11 @@ import asyncio
 import logging
 import random
 import string
-from dotenv import load_dotenv
+import sys
 from livekit import api
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 
 # Configure logging
 logging.basicConfig(
@@ -14,13 +17,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("tier3_make_call")
 
-# Load environment variables
-load_dotenv()
-
 # Configuration
-AGENT_NAME = "tier3-realtime-agent"  # Must match the agent_name in realtime_livekit.py
+AGENT_NAME = config.TIER3_AGENT_NAME  # Must match the agent_name in realtime_livekit.py
 PHONE_NUMBER = os.getenv("PHONE_NUMBER_TO_DIAL")  # The number to call
-SIP_OUTBOUND_TRUNK_ID = os.getenv("SIP_OUTBOUND_TRUNK_ID")  # LiveKit SIP trunk ID
+SIP_OUTBOUND_TRUNK_ID = config.SIP_OUTBOUND_TRUNK_ID  # LiveKit SIP trunk ID
 
 # Validate environment variables
 REQUIRED_ENV = [
@@ -34,9 +34,9 @@ REQUIRED_ENV = [
 class CallOrchestrator:
     def __init__(self):
         self.lkapi = api.LiveKitAPI(
-            os.getenv("LIVEKIT_URL"),
-            os.getenv("LIVEKIT_API_KEY"),
-            os.getenv("LIVEKIT_API_SECRET")
+            config.LIVEKIT_URL,
+            config.LIVEKIT_API_KEY,
+            config.LIVEKIT_API_SECRET
         )
         self.room_name = self._generate_room_name()
         
@@ -120,7 +120,7 @@ class CallOrchestrator:
 
 def validate_environment():
     """Validate that all required environment variables are set."""
-    missing_vars = [var for var in REQUIRED_ENV if not os.getenv(var)]
+    missing_vars = config.validate_tier3_config()
     if missing_vars:
         logger.error(f"Missing required environment variables: {', '.join(missing_vars)}")
         return False

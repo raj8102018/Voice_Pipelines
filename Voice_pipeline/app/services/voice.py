@@ -2,11 +2,14 @@
 import asyncio
 import io
 import os
+import sys
 import wave
 import numpy as np
 import sounddevice as sd
 from typing import AsyncIterator
-from dotenv import load_dotenv
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+from shared.config import config
 
 from agents import Agent
 from agents.voice import (
@@ -24,12 +27,11 @@ from agents.voice import (
 from elevenlabs.client import AsyncElevenLabs
 
 # --- 1. Configuration ---
-# Load API keys from .env file
-load_dotenv()
-ELEVENLABS_STT_API_KEY = os.getenv("ELEVENLABS_STT_API_KEY")
-ELEVENLABS_TTS_API_KEY = os.getenv("ELEVENLABS_TTS_API_KEY")
+# Load API keys from shared config
+ELEVENLABS_STT_API_KEY = config.ELEVENLABS_STT_API_KEY
+ELEVENLABS_TTS_API_KEY = config.ELEVENLABS_TTS_API_KEY
 
-DEFAULT_VOICE_ID = "y1adqrqs4jNaANXsIZnD" # A default voice for testing
+DEFAULT_VOICE_ID = config.ELEVENLABS_DEFAULT_VOICE_ID # A default voice for testing
 SAMPLERATE = 24000 # Sample rate for both recording and playback
 DURATION = 5 # Recording duration in seconds
 

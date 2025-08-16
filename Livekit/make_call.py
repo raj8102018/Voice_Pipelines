@@ -9,11 +9,11 @@ import os
 import logging
 import random
 import string
-from dotenv import load_dotenv
+import sys
 from livekit import api
 
-# Load environment variables
-load_dotenv()
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -23,8 +23,8 @@ logger = logging.getLogger("make-call")
 # --- Configuration ---
 # The name must match the agent_name in agent.py
 AGENT_NAME = "outbound-caller" 
-# Get the SIP Trunk ID from environment variables
-OUTBOUND_TRUNK_ID = os.getenv("SIP_OUTBOUND_TRUNK_ID")
+# Get the SIP Trunk ID from shared config
+OUTBOUND_TRUNK_ID = config.SIP_OUTBOUND_TRUNK_ID
 # The phone number you are calling TO
 PHONE_NUMBER_TO_DIAL = "+917848089207" 
 # PHONE_NUMBER_TO_DIAL = "+919717698845" 
@@ -107,14 +107,20 @@ async def make_call(lkapi: api.LiveKitAPI, phone_number: str):
     logger.info("Exiting make_call script.")
 
 async def main():
-    # The LiveKitAPI client will automatically use the environment variables
-    if not (os.environ.get("LIVEKIT_URL") and
-            os.environ.get("LIVEKIT_API_KEY") and
-            os.environ.get("LIVEKIT_API_SECRET")):
-        print("⚠️ Missing required LiveKit environment variables.")
+    # Validate configuration using shared config
+    missing_vars = config.validate_tier1_config()
+    if missing_vars:
+        logger.error(f"⚠️ Missing required LiveKit environment variables: {', '.join(missing_vars)}")
         return
 
-    async with api.LiveKitAPI() as lkapi:
+    # Initialize LiveKit API with shared config
+    lkapi = api.LiveKitAPI(
+        config.LIVEKIT_URL,
+        config.LIVEKIT_API_KEY,
+        config.LIVEKIT_API_SECRET
+    )
+    
+    async with lkapi:
         await make_call(lkapi, PHONE_NUMBER_TO_DIAL)
 
 

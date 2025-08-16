@@ -1,11 +1,18 @@
 import asyncio
+import sys
+import os
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 
 from livekit import api
 from livekit.protocol.sip import CreateSIPOutboundTrunkRequest, SIPOutboundTrunkInfo
-from dotenv import load_dotenv
-load_dotenv()
 async def main():
-  lkapi = api.LiveKitAPI(url="wss://pravidhi-6pg4q80c.livekit.cloud")
+  lkapi = api.LiveKitAPI(
+    config.LIVEKIT_URL,
+    config.LIVEKIT_API_KEY,
+    config.LIVEKIT_API_SECRET
+  )
 
   trunk = SIPOutboundTrunkInfo(
     name = "Trunk_1",

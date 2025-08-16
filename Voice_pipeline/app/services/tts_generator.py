@@ -2,25 +2,23 @@
 
 import os
 import asyncio
-# from dotenv import load_dotenv
 import wave
 import numpy as np
 import sounddevice as sd
+import sys
 from typing import AsyncIterator
-from dotenv import load_dotenv
-load_dotenv()
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+from shared.config import config
 
 # Use the AsyncElevenLabs client for asynchronous operations
 from elevenlabs.client import AsyncElevenLabs
 from agents.voice.model import TTSModel, TTSModelSettings
 
-# Load environment variables from a .env file
-# load_dotenv()
-
 # --- Configuration ---
-# Make sure your .env file has ELEVENLABS_API_KEY="your_key_here"
-ELEVENLABS_API_KEY = os.getenv("ELEVENLABS_TTS_API_KEY")
-DEFAULT_VOICE_ID = "y1adqrqs4jNaANXsIZnD"  # A default voice for testing
+# Load API key from shared config
+ELEVENLABS_API_KEY = config.ELEVENLABS_TTS_API_KEY
+DEFAULT_VOICE_ID = config.ELEVENLABS_DEFAULT_VOICE_ID  # A default voice for testing
 
 # 1. Initialize the ASYNCHRONOUS ElevenLabs client
 # It's good practice to check if the key exists.

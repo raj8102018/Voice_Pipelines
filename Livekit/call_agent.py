@@ -7,10 +7,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dotenv import load_dotenv
-import json
+import sys
 import os
+import json
 from typing import Any
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 
 from livekit import rtc, api
 from livekit.agents import (
@@ -33,8 +36,6 @@ from livekit.plugins import (
 )
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
-# Load environment variables
-load_dotenv()
 logger = logging.getLogger("outbound-caller-agent")
 logger.setLevel(logging.INFO)
 

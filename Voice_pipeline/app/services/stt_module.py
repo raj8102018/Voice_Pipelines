@@ -7,18 +7,19 @@ import wave
 import asyncio
 import numpy as np
 import sounddevice as sd
+import sys
 from typing import AsyncIterator
-from dotenv import load_dotenv
-load_dotenv()
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+from shared.config import config
 
 from elevenlabs.client import AsyncElevenLabs
 from agents.voice.model import STTModel, STTModelSettings, StreamedTranscriptionSession
 from agents.voice.pipeline import AudioInput, StreamedAudioInput
 
 # --- Configuration ---
-# It's recommended to use environment variables for security.
-# However, using the provided hardcoded key for this example.
-ELEVENLABS_STT_API_KEY = os.environ.get("ELEVENLABS_STT_API_KEY")
+# Load API key from shared config
+ELEVENLABS_STT_API_KEY = config.ELEVENLABS_STT_API_KEY
 
 if not ELEVENLABS_STT_API_KEY:
     raise ValueError("ELEVENLABS_API_KEY not found.")

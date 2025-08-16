@@ -1,7 +1,10 @@
 import os
 import logging
 import asyncio
-from dotenv import load_dotenv
+import sys
+
+sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
+from shared.config import config
 
 from livekit import agents, api
 from livekit.agents import AgentSession, Agent, RoomInputOptions, JobContext
@@ -17,9 +20,6 @@ logging.basicConfig(
     handlers=[logging.StreamHandler()]
 )
 logger = logging.getLogger("tier3_livekit_agent")
-
-# Load environment variables
-load_dotenv()
 
 # Agent configuration
 AGENT_NAME = "tier3-realtime-agent"
@@ -81,14 +81,7 @@ async def entrypoint(ctx: JobContext):
 
 def validate_env():
     """Validate required environment variables."""
-    required_vars = [
-        "LIVEKIT_URL",
-        "LIVEKIT_API_KEY",
-        "LIVEKIT_API_SECRET",
-        "OPENAI_API_KEY"
-    ]
-    
-    missing_vars = [var for var in required_vars if not os.getenv(var)]
+    missing_vars = config.validate_tier3_config()
     if missing_vars:
         raise ValueError(f"Missing required environment variables: {', '.join(missing_vars)}")
 
