@@ -1,21 +1,25 @@
 """
-Data models for the voice agent platform.
-
-This package contains Pydantic models for data validation and serialization
-across all tiers of the voice agent platform.
+Shared models for the voice agent platform.
 """
 
-from .conversation import Conversation, Message, ConversationMetadata
 from .user import User, UserPreferences
 from .session import Session, SessionState
+from .lead import Lead, CallRecord, ConversationMessage, LeadContext, LeadStatus, CallOutcome
 
 __all__ = [
-    "Conversation", "Message", "ConversationMetadata",
-    "User", "UserPreferences", 
-    "Session", "SessionState"
+    # User models
+    "User",
+    "UserPreferences",
+    
+    # Session models
+    "Session",
+    "SessionState",
+    
+    # Lead management models
+    "Lead",
+    "CallRecord", 
+    "ConversationMessage",
+    "LeadContext",
+    "LeadStatus",
+    "CallOutcome",
 ]
-
-
-
-
-

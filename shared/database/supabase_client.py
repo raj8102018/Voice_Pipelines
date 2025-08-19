@@ -2,10 +2,11 @@
 Supabase client for conversation logging and persistent storage.
 
 This module provides a unified Supabase client for storing conversation data,
-user information, and analytics across all tiers.
+user information, and analytics across all tiers with connection management.
 """
 
 import logging
+import asyncio
 from typing import Optional, Dict, Any, List
 from datetime import datetime
 from supabase import create_client, Client
@@ -23,24 +24,50 @@ class SupabaseClient:
         self.key = key or config.SUPABASE_KEY
         self.client: Optional[Client] = None
         self._connected = False
+        self._lock = asyncio.Lock()
     
-    def connect(self) -> None:
+    async def connect(self) -> None:
         """Connect to Supabase."""
-        if not self.url or not self.key:
-            logger.warning("Supabase URL or key not configured")
-            return
-        
-        try:
-            self.client = create_client(self.url, self.key)
-            self._connected = True
-            logger.info("Connected to Supabase")
-        except Exception as e:
-            logger.error(f"Failed to connect to Supabase: {e}")
-            raise
+        async with self._lock:
+            if self._connected:
+                return
+                
+            if not self.url or not self.key:
+                logger.warning("Supabase URL or key not configured")
+                return
+            
+            try:
+                self.client = create_client(self.url, self.key)
+                self._connected = True
+                logger.info("Connected to Supabase")
+            except Exception as e:
+                logger.error(f"Failed to connect to Supabase: {e}")
+                raise
+    
+    async def disconnect(self) -> None:
+        """Disconnect from Supabase."""
+        async with self._lock:
+            if self.client:
+                try:
+                    # Supabase client doesn't have explicit disconnect method
+                    # but we can clean up our reference
+                    self.client = None
+                    self._connected = False
+                    logger.info("Disconnected from Supabase")
+                except Exception as e:
+                    logger.warning(f"Error disconnecting from Supabase: {e}")
     
     def is_connected(self) -> bool:
         """Check if connected to Supabase."""
         return self._connected and self.client is not None
+    
+    async def get_connection_info(self) -> Dict[str, Any]:
+        """Get connection information."""
+        return {
+            "status": "connected" if self.is_connected() else "disconnected",
+            "url": self.url,
+            "has_key": bool(self.key)
+        }
     
     # =============================================================================
     # CONVERSATION LOGGING
@@ -214,6 +241,7 @@ class SupabaseClient:
 
 # Global Supabase client instance
 supabase_client = SupabaseClient()
+
 
 
 

@@ -4,7 +4,7 @@ Session data models for the voice agent platform.
 
 from datetime import datetime
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ConfigDict
 from enum import Enum
 
 
@@ -21,6 +21,12 @@ class SessionState(str, Enum):
 class Session(BaseModel):
     """A session in the voice agent platform."""
     
+    model_config = ConfigDict(
+        json_encoders={
+            datetime: lambda v: v.isoformat()
+        }
+    )
+    
     session_id: str = Field(..., description="Unique session ID")
     user_id: Optional[str] = Field(None, description="User ID if authenticated")
     conversation_id: Optional[str] = Field(None, description="Associated conversation ID")
@@ -32,11 +38,6 @@ class Session(BaseModel):
     ended_at: Optional[datetime] = Field(None, description="Session end time")
     last_activity: datetime = Field(default_factory=datetime.utcnow, description="Last activity timestamp")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Session metadata")
-    
-    class Config:
-        json_encoders = {
-            datetime: lambda v: v.isoformat()
-        }
     
     def update_state(self, state: SessionState) -> None:
         """Update session state."""
@@ -79,6 +80,7 @@ class Session(BaseModel):
             "last_activity": self.last_activity.isoformat(),
             "metadata": self.metadata
         }
+
 
 
 

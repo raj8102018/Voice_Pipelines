@@ -1,14 +1,24 @@
 """
-Database clients for the voice agent platform.
-
-This package contains clients for Redis and Supabase,
-providing unified access to shared infrastructure.
+Database package for the voice agent platform.
 """
 
-from .redis_client import RedisClient
-from .supabase_client import SupabaseClient
+from .manager import DatabaseManager, db_manager, initialize_database, shutdown_database, get_database_status, health_check
+from .lead_manager import LeadManager, lead_manager
 
-__all__ = ["RedisClient", "SupabaseClient"]
+__all__ = [
+    # Database manager
+    "DatabaseManager",
+    "db_manager", 
+    "initialize_database",
+    "shutdown_database",
+    "get_database_status",
+    "health_check",
+    
+    # Lead manager
+    "LeadManager",
+    "lead_manager",
+]
+
 
 
 

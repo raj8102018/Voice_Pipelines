@@ -19,7 +19,7 @@ logger = logging.getLogger("tier3_make_call")
 
 # Configuration
 AGENT_NAME = config.TIER3_AGENT_NAME  # Must match the agent_name in realtime_livekit.py
-PHONE_NUMBER = os.getenv("PHONE_NUMBER_TO_DIAL")  # The number to call
+PHONE_NUMBER = config.PHONE_NUMBER_TO_DIAL  # The number to call
 SIP_OUTBOUND_TRUNK_ID = config.SIP_OUTBOUND_TRUNK_ID  # LiveKit SIP trunk ID
 
 # Validate environment variables

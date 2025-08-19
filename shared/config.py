@@ -21,9 +21,10 @@ class Config:
     # =============================================================================
     
     # Redis Configuration
-    REDIS_URL: str = os.getenv("REDIS_URL", "redis://localhost:6379")
-    REDIS_DB: int = int(os.getenv("REDIS_DB", "0"))
+    REDIS_HOST: str = os.getenv("REDIS_HOST", "localhost")
+    REDIS_PORT: int = int(os.getenv("REDIS_PORT", "6379"))
     REDIS_PASSWORD: Optional[str] = os.getenv("REDIS_PASSWORD")
+    REDIS_DB: int = int(os.getenv("REDIS_DB", "0"))
     
     # Supabase Configuration
     SUPABASE_URL: Optional[str] = os.getenv("SUPABASE_URL")
@@ -90,6 +91,9 @@ class Config:
     ALLOWED_ORIGINS: str = os.getenv("ALLOWED_ORIGINS", "*")
     TRUSTED_HOSTS: str = os.getenv("TRUSTED_HOSTS", "*")
     
+    # Phone number to dial for outbound calls (used by make_call.py)
+    PHONE_NUMBER_TO_DIAL: Optional[str] = os.getenv("PHONE_NUMBER_TO_DIAL")
+    
     # =============================================================================
     # VALIDATION METHODS
     # =============================================================================
@@ -152,8 +156,10 @@ class Config:
         missing = []
         
         # Redis is optional but recommended
-        if not cls.REDIS_URL:
-            missing.append("REDIS_URL")
+        if not cls.REDIS_HOST:
+            missing.append("REDIS_HOST")
+        if not cls.REDIS_PORT:
+            missing.append("REDIS_PORT")
             
         # Supabase is optional but recommended for production
         if cls.ENVIRONMENT == "production":
@@ -167,6 +173,7 @@ class Config:
 
 # Global config instance
 config = Config()
+
 
 
 

@@ -4,7 +4,7 @@ User data models for the voice agent platform.
 
 from datetime import datetime
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field, EmailStr
+from pydantic import BaseModel, Field, EmailStr, ConfigDict
 
 
 class UserPreferences(BaseModel):
@@ -20,6 +20,12 @@ class UserPreferences(BaseModel):
 class User(BaseModel):
     """A user in the voice agent platform."""
     
+    model_config = ConfigDict(
+        json_encoders={
+            datetime: lambda v: v.isoformat()
+        }
+    )
+    
     id: str = Field(..., description="Unique user ID")
     email: Optional[EmailStr] = Field(None, description="User email address")
     phone_number: Optional[str] = Field(None, description="User phone number")
@@ -29,11 +35,6 @@ class User(BaseModel):
     is_active: bool = Field(default=True, description="Whether the user account is active")
     preferences: UserPreferences = Field(default_factory=UserPreferences, description="User preferences")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional user metadata")
-    
-    class Config:
-        json_encoders = {
-            datetime: lambda v: v.isoformat()
-        }
     
     def update_preferences(self, **kwargs) -> None:
         """Update user preferences."""
@@ -55,6 +56,7 @@ class User(BaseModel):
             "preferences": self.preferences.dict(),
             "metadata": self.metadata
         }
+
 
 
 

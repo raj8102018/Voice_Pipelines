@@ -10,10 +10,14 @@ import logging
 import random
 import string
 import sys
+import json
+from typing import Optional
 from livekit import api
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from shared.config import config
+from shared.database import lead_manager
+from shared.models.lead import LeadStatus
 
 # Configure logging
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -25,25 +29,71 @@ logger = logging.getLogger("make-call")
 AGENT_NAME = "outbound-caller" 
 # Get the SIP Trunk ID from shared config
 OUTBOUND_TRUNK_ID = config.SIP_OUTBOUND_TRUNK_ID
-# The phone number you are calling TO
-PHONE_NUMBER_TO_DIAL = "+917848089207" 
-# PHONE_NUMBER_TO_DIAL = "+919717698845" 
 
 
-async def make_call(lkapi: api.LiveKitAPI, phone_number: str):
+async def get_next_lead_to_call() -> Optional[dict]:
+    """Get the next lead that needs to be called from the database."""
+    try:
+        # Initialize database
+        await lead_manager.initialize()
+        
+        # Get leads that need calling (NEW or FOLLOW_UP status)
+        leads = await lead_manager.get_leads_for_calling(limit=1)
+        
+        if leads:
+            lead = leads[0]
+            logger.info(f"Found lead to call: {lead.name} ({lead.phone})")
+            return lead.model_dump()
+        else:
+            logger.info("No leads found for calling")
+            return None
+            
+    except Exception as e:
+        logger.error(f"Error getting next lead: {e}")
+        return None
+
+
+async def make_call(lkapi: api.LiveKitAPI, lead_data: Optional[dict] = None):
     """Create a dispatch, add a SIP participant, and monitor the call."""
+    
+    # If no lead data provided, get from database
+    if not lead_data:
+        lead_data = await get_next_lead_to_call()
+        if not lead_data:
+            logger.error("No lead data available for calling")
+            return
+    
+    # Extract lead information
+    lead_id = lead_data.get('id')
+    phone_number = lead_data.get('phone')
+    lead_name = lead_data.get('name', 'Unknown')
+    
+    if not phone_number:
+        logger.error("No phone number found in lead data")
+        return
     
     # Create a unique room name for this call
     random_id = ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
     room_name = f"outbound-call-{random_id}"
 
-    # Create agent dispatch
-    logger.info(f"Dispatching agent '{AGENT_NAME}' to room '{room_name}'")
+    # Prepare room metadata with lead context
+    room_metadata = {
+        "lead_id": lead_id,
+        "call_purpose": "Initial contact" if lead_data.get('status') == 'new' else "Follow-up call",
+        "lead_name": lead_name,
+        "lead_company": lead_data.get('company', ''),
+        "lead_title": lead_data.get('title', ''),
+        "lead_industry": lead_data.get('industry', '')
+    }
+
+    # Create agent dispatch with metadata
+    logger.info(f"Dispatching agent '{AGENT_NAME}' to room '{room_name}' for lead {lead_name}")
     try:
         dispatch = await lkapi.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(
                 agent_name=AGENT_NAME, 
-                room=room_name
+                room=room_name,
+                metadata=json.dumps(room_metadata)
             )
         )
         logger.info(f"Dispatch created: {dispatch.id}")
@@ -56,7 +106,7 @@ async def make_call(lkapi: api.LiveKitAPI, phone_number: str):
         logger.error("SIP_OUTBOUND_TRUNK_ID is not set or invalid in your .env file")
         return
     
-    logger.info(f"Dialing {phone_number} and connecting to room '{room_name}'")
+    logger.info(f"Dialing {phone_number} ({lead_name}) and connecting to room '{room_name}'")
     
     sip_call_failed = False
     try:
@@ -70,6 +120,19 @@ async def make_call(lkapi: api.LiveKitAPI, phone_number: str):
             )
         )
         logger.info(f"Successfully initiated call to {phone_number}. Monitoring room...")
+        
+        # Update lead status to contacted
+        if lead_id:
+            try:
+                await lead_manager.update_lead_status(
+                    lead_id=lead_id,
+                    status=LeadStatus.CONTACTED,
+                    notes=f"Call initiated to {phone_number}"
+                )
+                logger.info(f"Updated lead {lead_id} status to contacted")
+            except Exception as e:
+                logger.error(f"Error updating lead status: {e}")
+                
     except Exception as e:
         logger.error(f"Error creating SIP participant: {e}")
         sip_call_failed = True # Flag the error but continue to monitor
@@ -106,7 +169,28 @@ async def make_call(lkapi: api.LiveKitAPI, phone_number: str):
 
     logger.info("Exiting make_call script.")
 
+
+async def make_call_to_specific_lead(lkapi: api.LiveKitAPI, lead_id: str):
+    """Make a call to a specific lead by ID."""
+    try:
+        # Initialize database
+        await lead_manager.initialize()
+        
+        # Get lead by ID
+        lead = await lead_manager.get_lead(lead_id)
+        if not lead:
+            logger.error(f"Lead {lead_id} not found")
+            return
+        
+        logger.info(f"Making call to specific lead: {lead.name} ({lead.phone})")
+        await make_call(lkapi, lead.model_dump())
+        
+    except Exception as e:
+        logger.error(f"Error making call to specific lead: {e}")
+
+
 async def main():
+    """Main function to run the call script."""
     # Validate configuration using shared config
     missing_vars = config.validate_tier1_config()
     if missing_vars:
@@ -121,7 +205,15 @@ async def main():
     )
     
     async with lkapi:
-        await make_call(lkapi, PHONE_NUMBER_TO_DIAL)
+        # Check if a specific lead ID was provided as command line argument
+        if len(sys.argv) > 1:
+            lead_id = sys.argv[1]
+            logger.info(f"Calling specific lead: {lead_id}")
+            await make_call_to_specific_lead(lkapi, lead_id)
+        else:
+            # Get next lead from database
+            logger.info("Getting next lead from database...")
+            await make_call(lkapi)
 
 
 if __name__ == "__main__":
