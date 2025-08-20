@@ -89,9 +89,7 @@ class OutboundCaller(Agent):
         logger.info("User wants to end the call")
         
         # Let the agent finish speaking before hanging up
-        current_speech = ctx.session.current_speech
-        if current_speech:
-            await current_speech.wait_for_playout()
+        await ctx.wait_for_playout()
 
         # Complete the call in database
         if self.call_id:
@@ -107,12 +105,17 @@ class OutboundCaller(Agent):
             except Exception as e:
                 logger.error(f"Error completing call in database: {e}")
 
-        # Hang up the call by deleting the room
-        job_ctx = get_job_context()
-        if job_ctx:
-            await job_ctx.api.room.delete_room(
-                api.DeleteRoomRequest(room=job_ctx.room.name)
-            )
+        # Hang up the call by deleting the room (only in real LiveKit environment)
+        try:
+            job_ctx = get_job_context()
+            if job_ctx and hasattr(job_ctx, 'api') and job_ctx.api:
+                await job_ctx.api.room.delete_room(
+                    api.DeleteRoomRequest(room=job_ctx.room.name)
+                )
+                logger.info(f"Room {job_ctx.room.name} deleted successfully")
+        except Exception as e:
+            logger.info(f"Note: Could not delete room (this is normal in console mode): {e}")
+            logger.info("Call ended successfully in console mode")
 
     @function_tool()
     async def update_lead_status(self, ctx: RunContext, status: str, notes: str = ""):
@@ -141,8 +144,14 @@ class OutboundCaller(Agent):
             return f"Error updating lead status: {str(e)}"
 
     @function_tool()
-    async def log_conversation_summary(self, ctx: RunContext, summary: str, key_points: list = None, next_actions: list = None):
-        """Log a conversation summary and key points."""
+    async def log_conversation_summary(self, ctx: RunContext, summary: str, key_points: list[str] = None, next_actions: list[str] = None):
+        """Log a conversation summary and key points.
+        
+        Args:
+            summary: A summary of the conversation
+            key_points: List of key points from the conversation
+            next_actions: List of next actions to take
+        """
         if not self.call_id:
             return "No call ID available"
         
