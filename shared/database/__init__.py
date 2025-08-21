@@ -4,6 +4,8 @@ Database package for the voice agent platform.
 
 from .manager import DatabaseManager, db_manager, initialize_database, shutdown_database, get_database_status, health_check
 from .lead_manager import LeadManager, lead_manager
+from .agent_manager import AgentManager, agent_manager
+from .conversation_manager import ConversationManager, conversation_manager
 
 __all__ = [
     # Database manager
@@ -17,6 +19,14 @@ __all__ = [
     # Lead manager
     "LeadManager",
     "lead_manager",
+    
+    # Agent manager
+    "AgentManager",
+    "agent_manager",
+    
+    # Conversation manager
+    "ConversationManager",
+    "conversation_manager",
 ]
 
 

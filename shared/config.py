@@ -61,6 +61,7 @@ class Config:
     TWILIO_ACCOUNT_SID: Optional[str] = os.getenv("TWILIO_ACCOUNT_SID")
     TWILIO_AUTH_TOKEN: Optional[str] = os.getenv("TWILIO_AUTH_TOKEN")
     TWILIO_PHONE_NUMBER: Optional[str] = os.getenv("TWILIO_PHONE_NUMBER")
+    TWILIO_TRUNK_DOMAIN: Optional[str] = os.getenv("TWILIO_TRUNK_DOMAIN")
     
     # =============================================================================
     # TIER 3: REALTIME API CONFIGURATION

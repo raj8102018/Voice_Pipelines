@@ -11,6 +11,7 @@ import random
 import string
 import sys
 import json
+from pathlib import Path
 from typing import Optional
 from livekit import api
 
@@ -27,8 +28,9 @@ logger = logging.getLogger("make-call")
 # --- Configuration ---
 # The name must match the agent_name in agent.py
 AGENT_NAME = "outbound-caller" 
-# Get the SIP Trunk ID from shared config
-OUTBOUND_TRUNK_ID = config.SIP_OUTBOUND_TRUNK_ID
+
+# Get the SIP Trunk ID from environment variables
+OUTBOUND_TRUNK_ID = os.getenv("SIP_OUTBOUND_TRUNK_ID")
 
 
 async def get_next_lead_to_call() -> Optional[dict]:
@@ -102,8 +104,8 @@ async def make_call(lkapi: api.LiveKitAPI, lead_data: Optional[dict] = None):
         return
     
     # Create SIP participant to make the call
-    if not OUTBOUND_TRUNK_ID or not OUTBOUND_TRUNK_ID.startswith("ST_"):
-        logger.error("SIP_OUTBOUND_TRUNK_ID is not set or invalid in your .env file")
+    if not OUTBOUND_TRUNK_ID:
+        logger.error("SIP outbound trunk ID not found. Please run setup_sip.py first to configure SIP trunks.")
         return
     
     logger.info(f"Dialing {phone_number} ({lead_name}) and connecting to room '{room_name}'")

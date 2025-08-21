@@ -10,7 +10,8 @@ from typing import Optional, List, Dict, Any
 from uuid import uuid4
 
 from shared.config import config
-from shared.models.lead import Lead, CallRecord, ConversationMessage, LeadContext, LeadStatus, CallOutcome
+from shared.models.lead import Lead, CallRecord, LeadContext, LeadStatus, CallOutcome
+from shared.models.conversation import ConversationMessage
 from shared.database import db_manager
 
 logger = logging.getLogger(__name__)
