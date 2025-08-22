@@ -1,0 +1,29 @@
+# LiveKit Egress Configuration for Local Testing
+# This configuration is optimized for local testing without cloud storage
+
+# Required fields - replace with your actual LiveKit server details
+api_key: "your-livekit-server-api-key"
+api_secret: "your-livekit-server-api-secret"
+ws_url: "ws://192.168.65.2:7880"  # Use your LiveKit server IP
+
+# Redis configuration - must be the same Redis used by your LiveKit server
+redis:
+  address: "192.168.65.2:6379"  # Use your Redis server IP
+
+# Enable insecure connections for local testing
+insecure: true
+
+# Log level for debugging
+log_level: "debug"
+
+# Health check port
+health_port: 8080
+
+# Prometheus metrics port
+prometheus_port: 9090
+
+# Chrome sandboxing disabled for local testing
+enable_chrome_sandbox: false
+
+# No cloud storage configuration - files will be saved locally
+# Local files will be saved to the mounted directory: /out/

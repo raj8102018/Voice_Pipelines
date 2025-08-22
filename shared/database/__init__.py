@@ -6,6 +6,7 @@ from .manager import DatabaseManager, db_manager, initialize_database, shutdown_
 from .lead_manager import LeadManager, lead_manager
 from .agent_manager import AgentManager, agent_manager
 from .conversation_manager import ConversationManager, conversation_manager
+from .session_manager import SessionManager, session_manager
 
 __all__ = [
     # Database manager

@@ -10,12 +10,8 @@ from enum import Enum
 
 class SessionState(str, Enum):
     """Session states."""
-    INITIALIZING = "initializing"
     ACTIVE = "active"
-    PAUSED = "paused"
-    ENDING = "ending"
-    ENDED = "ended"
-    ERROR = "error"
+    COMPLETED = "completed"
 
 
 class Session(BaseModel):
@@ -33,7 +29,7 @@ class Session(BaseModel):
     tier: str = Field(..., description="Tier of the voice agent (tier1, tier2, tier3)")
     agent_name: Optional[str] = Field(None, description="Name of the agent")
     room_name: Optional[str] = Field(None, description="LiveKit room name if applicable")
-    state: SessionState = Field(default=SessionState.INITIALIZING, description="Current session state")
+    state: SessionState = Field(default=SessionState.ACTIVE, description="Current session state")
     started_at: datetime = Field(default_factory=datetime.utcnow, description="Session start time")
     ended_at: Optional[datetime] = Field(None, description="Session end time")
     last_activity: datetime = Field(default_factory=datetime.utcnow, description="Last activity timestamp")
@@ -44,7 +40,7 @@ class Session(BaseModel):
         self.state = state
         self.last_activity = datetime.utcnow()
         
-        if state == SessionState.ENDED:
+        if state == SessionState.COMPLETED:
             self.ended_at = datetime.utcnow()
     
     def update_activity(self) -> None:
@@ -53,11 +49,11 @@ class Session(BaseModel):
     
     def is_active(self) -> bool:
         """Check if session is active."""
-        return self.state in [SessionState.ACTIVE, SessionState.PAUSED]
+        return self.state == SessionState.ACTIVE
     
     def is_ended(self) -> bool:
         """Check if session has ended."""
-        return self.state in [SessionState.ENDED, SessionState.ERROR]
+        return self.state == SessionState.COMPLETED
     
     def get_duration(self) -> Optional[float]:
         """Get session duration in seconds."""

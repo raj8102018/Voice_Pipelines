@@ -1,4 +1,107 @@
+# Environment variables
 .env
-voice_env/
-__pycache__
+.env.local
+.env.*.local
 
+# Python virtual environments
+voice_env/
+venv/
+env/
+.venv/
+ENV/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+TODO.md
+
+# VS Code files
+.vscode/
+*.code-workspace
+
+# PyCharm files
+.idea/
+*.iml
+*.ipr
+*.iws
+
+# Jupyter Notebook
+.ipynb_checkpoints
+
+# pytest
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Logs
+*.log
+logs/
+log/
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Audio/Video files (for recordings)
+*.ogg
+*.mp3
+*.wav
+*.mp4
+*.avi
+*.mov
+
+# Archive files
+*.zip
+*.tar.gz
+*.rar
+
+# Node.js (if any frontend components)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Docker
+.dockerignore
+docker-compose.override.yml
+
+# Local configuration
+config.local.*
+settings.local.*

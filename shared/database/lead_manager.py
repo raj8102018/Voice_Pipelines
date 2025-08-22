@@ -350,29 +350,50 @@ class LeadManager:
     # =============================================================================
     
     async def add_conversation_message(self, call_id: str, role: str, content: str, 
-                                     confidence: Optional[float] = None) -> ConversationMessage:
+                                      confidence: Optional[float] = None) -> ConversationMessage:
         """Add a conversation message to a call."""
         try:
+            # Use only the columns that exist in the current table
             message_data = {
                 'call_id': call_id,
                 'role': role,
                 'content': content,
-                'confidence': confidence,
                 'timestamp': datetime.utcnow()
             }
+            
+            # Add confidence if provided
+            if confidence is not None:
+                message_data['confidence'] = confidence
             
             # Generate unique ID
             message_id = str(uuid4())
             message_data['id'] = message_id
             
-            # Create message object
-            message = ConversationMessage(**message_data)
+            # Create message object with minimal fields
+            message = ConversationMessage(
+                id=message_id,
+                conversation_id=call_id,  # Use call_id as conversation_id
+                call_id=call_id,
+                role=role,
+                content=content,
+                timestamp=message_data['timestamp'],
+                confidence=confidence
+            )
             
             # Store in Supabase
             if self.supabase_client and self.supabase_client.client:
-                # Convert datetime objects to ISO strings for JSON serialization
-                message_dict = message.model_dump()
-                message_dict['timestamp'] = message_dict['timestamp'].isoformat() if message_dict['timestamp'] else None
+                # Only send the fields that exist in the database
+                message_dict = {
+                    'id': message_id,
+                    'call_id': call_id,
+                    'role': role,
+                    'content': content,
+                    'timestamp': message_data['timestamp'].isoformat() if message_data['timestamp'] else None
+                }
+                
+                # Add confidence if provided
+                if confidence is not None:
+                    message_dict['confidence'] = confidence
                 
                 response = self.supabase_client.client.table("conversation_messages").insert(message_dict).execute()
                 if response.data:
@@ -392,6 +413,20 @@ class LeadManager:
                 
                 messages = []
                 for message_data in response.data:
+                    # Add missing fields that the model expects
+                    if 'conversation_id' not in message_data:
+                        message_data['conversation_id'] = call_id
+                    if 'audio_url' not in message_data:
+                        message_data['audio_url'] = None
+                    if 'duration_seconds' not in message_data:
+                        message_data['duration_seconds'] = None
+                    if 'sentiment' not in message_data:
+                        message_data['sentiment'] = None
+                    if 'intent' not in message_data:
+                        message_data['intent'] = None
+                    if 'entities' not in message_data:
+                        message_data['entities'] = []
+                    
                     messages.append(ConversationMessage(**message_data))
                 
                 return messages

@@ -88,14 +88,27 @@ async def make_call(lkapi: api.LiveKitAPI, lead_data: Optional[dict] = None):
         "lead_industry": lead_data.get('industry', '')
     }
 
-    # Create agent dispatch with metadata
+    # Create room with metadata first
+    logger.info(f"Creating room '{room_name}' with metadata for lead {lead_name}")
+    try:
+        room = await lkapi.room.create_room(
+            api.CreateRoomRequest(
+                name=room_name,
+                metadata=json.dumps(room_metadata)
+            )
+        )
+        logger.info(f"Room created: {room.name}")
+    except Exception as e:
+        logger.error(f"Failed to create room: {e}")
+        return
+
+    # Create agent dispatch
     logger.info(f"Dispatching agent '{AGENT_NAME}' to room '{room_name}' for lead {lead_name}")
     try:
         dispatch = await lkapi.agent_dispatch.create_dispatch(
             api.CreateAgentDispatchRequest(
                 agent_name=AGENT_NAME, 
-                room=room_name,
-                metadata=json.dumps(room_metadata)
+                room=room_name
             )
         )
         logger.info(f"Dispatch created: {dispatch.id}")
