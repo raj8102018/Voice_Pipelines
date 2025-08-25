@@ -24,6 +24,7 @@ class Session(BaseModel):
     )
     
     session_id: str = Field(..., description="Unique session ID")
+    client_id: str = Field(..., description="Associated client ID")
     user_id: Optional[str] = Field(None, description="User ID if authenticated")
     conversation_id: Optional[str] = Field(None, description="Associated conversation ID")
     tier: str = Field(..., description="Tier of the voice agent (tier1, tier2, tier3)")

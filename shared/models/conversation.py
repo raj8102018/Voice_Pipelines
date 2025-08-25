@@ -73,6 +73,7 @@ class ConversationMessage(BaseModel):
     
     # Message identification
     id: Optional[str] = Field(default=None, description="Unique message ID")
+    client_id: str = Field(..., description="Associated client ID")
     conversation_id: str = Field(..., description="Associated conversation ID")
     call_id: Optional[str] = Field(default=None, description="Associated call ID")
     

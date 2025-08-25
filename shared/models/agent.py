@@ -33,6 +33,7 @@ class Agent(BaseModel):
     
     # Core agent information
     id: Optional[str] = Field(default=None, description="Unique agent ID")
+    client_id: Optional[str] = Field(default=None, description="Associated client ID (null for global agents)")
     name: str = Field(..., description="Agent's full name")
     email: str = Field(..., description="Agent's email address")
     phone: Optional[str] = Field(default=None, description="Agent's phone number")
@@ -40,6 +41,7 @@ class Agent(BaseModel):
     # Role and status
     role: AgentRole = Field(..., description="Agent's role")
     status: AgentStatus = Field(default=AgentStatus.ACTIVE, description="Agent's status")
+    is_global: bool = Field(default=False, description="Whether agent is global/system-wide")
     
     # Performance tracking
     total_leads_assigned: int = Field(default=0, description="Total leads assigned")

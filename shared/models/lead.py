@@ -40,6 +40,7 @@ class Lead(BaseModel):
     
     # Core lead information
     id: Optional[str] = Field(default=None, description="Unique lead ID")
+    client_id: str = Field(..., description="Associated client ID")
     name: str = Field(..., description="Lead's full name")
     phone: str = Field(..., description="Lead's phone number")
     email: Optional[str] = Field(default=None, description="Lead's email address")
@@ -72,6 +73,7 @@ class CallRecord(BaseModel):
     
     # Call identification
     id: Optional[str] = Field(default=None, description="Unique call ID")
+    client_id: str = Field(..., description="Associated client ID")
     lead_id: str = Field(..., description="Associated lead ID")
     room_name: str = Field(..., description="LiveKit room name")
     

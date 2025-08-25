@@ -7,6 +7,8 @@ from .lead_manager import LeadManager, lead_manager
 from .agent_manager import AgentManager, agent_manager
 from .conversation_manager import ConversationManager, conversation_manager
 from .session_manager import SessionManager, session_manager
+from .client_manager import ClientManager, client_manager
+from .tool_calls_manager import ToolCallsManager, tool_calls_manager
 
 __all__ = [
     # Database manager
@@ -28,6 +30,14 @@ __all__ = [
     # Conversation manager
     "ConversationManager",
     "conversation_manager",
+    
+    # Client manager
+    "ClientManager",
+    "client_manager",
+    
+    # Tool calls manager
+    "ToolCallsManager",
+    "tool_calls_manager",
 ]
 
 

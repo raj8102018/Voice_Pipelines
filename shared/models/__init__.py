@@ -10,6 +10,8 @@ from .conversation import (
     Conversation, ConversationMessage, ConversationAnalytics, ConversationContext,
     ConversationStatus, MessageRole, ConversationType
 )
+from .client import Client, ClientStatus, SubscriptionPlan, ClientKnowledgeBase, ClientConfiguration, ClientMetrics
+from .tool_calls import ToolCall, AuditLog
 
 __all__ = [
     # User models
@@ -41,4 +43,16 @@ __all__ = [
     "ConversationStatus",
     "MessageRole",
     "ConversationType",
+    
+    # Client management models
+    "Client",
+    "ClientStatus",
+    "SubscriptionPlan",
+    "ClientKnowledgeBase",
+    "ClientConfiguration",
+    "ClientMetrics",
+    
+    # Tool usage and audit models
+    "ToolCall",
+    "AuditLog",
 ]

@@ -1,3 +1,0 @@
-"""
-Voice Agent Test Suite
-"""
