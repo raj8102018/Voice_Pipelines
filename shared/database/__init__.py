@@ -10,6 +10,7 @@ from .session_manager import SessionManager, session_manager
 from .client_manager import ClientManager, client_manager
 from .tool_calls_manager import ToolCallsManager, tool_calls_manager
 from .client_metrics_manager import ClientMetricsManager, client_metrics_manager
+from .audit_logs_manager import AuditLogsManager, audit_logs_manager
 
 __all__ = [
     # Database manager
@@ -43,6 +44,10 @@ __all__ = [
     # Client metrics manager
     "ClientMetricsManager",
     "client_metrics_manager",
+    
+    # Audit logs manager
+    "AuditLogsManager",
+    "audit_logs_manager",
 ]
 
 

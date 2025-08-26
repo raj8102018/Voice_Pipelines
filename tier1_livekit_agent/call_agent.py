@@ -15,7 +15,7 @@ from datetime import datetime
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from shared.config import config
-from shared.database import lead_manager, session_manager, client_metrics_manager
+from shared.database import lead_manager, session_manager, client_metrics_manager, audit_logs_manager
 from shared.models.lead import LeadStatus, CallOutcome
 from recording_config import RecordingConfig
 
@@ -109,6 +109,19 @@ class OutboundCaller(Agent):
                 )
                 logger.info(f"Call {self.call_id} completed in database")
                 
+                # Log call completion in audit logs
+                try:
+                    await audit_logs_manager.log_call_completed(
+                        client_id=self.client_id,
+                        call_id=self.call_id,
+                        outcome="successful",
+                        summary="Call completed successfully",
+                        key_points=["Call ended naturally"]
+                    )
+                    logger.info(f"✅ Audit log: Call completion logged")
+                except Exception as e:
+                    logger.error(f"❌ Error logging call completion to audit: {e}")
+                
                 # Track call completion metrics
                 if self.client_id:
                     try:
@@ -129,6 +142,21 @@ class OutboundCaller(Agent):
             try:
                 await session_manager.end_session(self.session_id)
                 logger.info(f"Ended session {self.session_id}")
+                
+                # Log session ending in audit logs
+                try:
+                    await audit_logs_manager.log_session_ended(
+                        client_id=self.client_id,
+                        session_id=self.session_id,
+                        session_data={
+                            "state": "completed",
+                            "ended_at": datetime.utcnow().isoformat()
+                        }
+                    )
+                    logger.info(f"✅ Audit log: Session ending logged")
+                except Exception as e:
+                    logger.error(f"❌ Error logging session ending to audit: {e}")
+                    
             except Exception as e:
                 logger.error(f"Error ending session: {e}")
 
@@ -378,6 +406,7 @@ async def entrypoint(ctx: JobContext):
         await lead_manager.initialize()
         await session_manager.initialize()
         await client_metrics_manager.initialize()
+        await audit_logs_manager.initialize()
         logger.info("Database initialized successfully")
     except Exception as e:
         logger.error(f"Failed to initialize database: {e}")
@@ -432,6 +461,17 @@ async def entrypoint(ctx: JobContext):
             call_id = call_record.id
             logger.info(f"Created call record {call_id}")
             
+            # Log call creation in audit logs
+            try:
+                await audit_logs_manager.log_call_created(
+                    client_id=lead.client_id,
+                    call_id=call_id,
+                    call_data=call_data
+                )
+                logger.info(f"✅ Audit log: Call creation logged")
+            except Exception as e:
+                logger.error(f"❌ Error logging call creation to audit: {e}")
+            
             # Create session record
             try:
                 session_record = await session_manager.create_session(
@@ -450,6 +490,24 @@ async def entrypoint(ctx: JobContext):
                 )
                 session_id = session_record.session_id
                 logger.info(f"Created session record {session_id}")
+                
+                # Log session creation in audit logs
+                try:
+                    await audit_logs_manager.log_session_created(
+                        client_id=lead.client_id,
+                        session_id=session_id,
+                        session_data={
+                            "tier": "tier1",
+                            "lead_id": lead_id,
+                            "call_id": call_id,
+                            "agent_name": "outbound-caller",
+                            "room_name": ctx.room.name
+                        }
+                    )
+                    logger.info(f"✅ Audit log: Session creation logged")
+                except Exception as e:
+                    logger.error(f"❌ Error logging session creation to audit: {e}")
+                    
             except Exception as e:
                 logger.error(f"Error creating session record: {e}")
                 session_id = None
@@ -467,12 +525,29 @@ async def entrypoint(ctx: JobContext):
         if lead_id:
             try:
                 logger.info(f"🔍 DEBUG: Calling lead_manager.update_lead_status with lead_id: {lead_id}")
+                # Get current lead data for audit logging
+                current_lead = await lead_manager.get_lead(lead_id)
+                old_status = current_lead.status if current_lead else "unknown"
+                
                 await lead_manager.update_lead_status(
                     lead_id=lead_id,
                     status=LeadStatus.CONTACTED,
                     notes=f"Lead joined call in room {ctx.room.name}"
                 )
                 logger.info(f"✅ Updated lead {lead_id} status to contacted - they joined the call")
+                
+                # Log lead status change in audit logs
+                try:
+                    await audit_logs_manager.log_lead_status_change(
+                        client_id=lead.client_id,
+                        lead_id=lead_id,
+                        old_status=old_status,
+                        new_status="contacted",
+                        notes=f"Lead joined call in room {ctx.room.name}"
+                    )
+                    logger.info(f"✅ Audit log: Lead status change logged")
+                except Exception as e:
+                    logger.error(f"❌ Error logging lead status change to audit: {e}")
             except Exception as e:
                 logger.error(f"❌ Error updating lead status: {e}")
                 import traceback
@@ -622,13 +697,28 @@ async def entrypoint(ctx: JobContext):
                     
                     if content and role in ['user', 'assistant']:
                         try:
-                            await lead_manager.add_conversation_message(
+                            # Add conversation message to database
+                            message_response = await lead_manager.add_conversation_message(
                                 call_id=call_id,
                                 role=role,
                                 content=content,
                                 client_id=agent.client_id  # Use agent.client_id instead of lead.client_id
                             )
                             logger.info(f"✅ DEBUG: Saved history item - {role}: {content[:50]}...")
+                            
+                            # Log conversation message in audit logs
+                            if message_response and hasattr(message_response, 'id'):
+                                try:
+                                    await audit_logs_manager.log_conversation_message(
+                                        client_id=agent.client_id,
+                                        message_id=message_response.id,
+                                        call_id=call_id,
+                                        role=role,
+                                        content=content
+                                    )
+                                    logger.info(f"✅ Audit log: Conversation message logged")
+                                except Exception as e:
+                                    logger.error(f"❌ Error logging conversation message to audit: {e}")
                         except Exception as e:
                             logger.error(f"❌ DEBUG: Failed to save history item: {e}")
                             logger.error(f"❌ DEBUG: Content type: {type(content)}, Content: {content}")
