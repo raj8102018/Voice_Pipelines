@@ -136,17 +136,10 @@ async def make_call(lkapi: api.LiveKitAPI, lead_data: Optional[dict] = None):
         )
         logger.info(f"Successfully initiated call to {phone_number}. Monitoring room...")
         
-        # Update lead status to contacted
-        if lead_id:
-            try:
-                await lead_manager.update_lead_status(
-                    lead_id=lead_id,
-                    status=LeadStatus.CONTACTED,
-                    notes=f"Call initiated to {phone_number}"
-                )
-                logger.info(f"Updated lead {lead_id} status to contacted")
-            except Exception as e:
-                logger.error(f"Error updating lead status: {e}")
+        # Note: Lead status should NOT be updated to "contacted" here
+        # It should only be updated after confirming the lead actually joined the call
+        # This will be handled by the agent when it detects the lead in the room
+        logger.info(f"Call initiated to {phone_number}. Lead status will be updated when they join the call.")
                 
     except Exception as e:
         logger.error(f"Error creating SIP participant: {e}")

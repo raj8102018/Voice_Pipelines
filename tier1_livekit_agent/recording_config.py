@@ -94,12 +94,6 @@ if __name__ == "__main__":
     
     print(f"Recording Configured: {RecordingConfig.is_configured()}")
 
-Audio Recording Configuration for LiveKit Egress.
-"""
-
-import os
-from typing import Optional, Dict, Any
-
 
 class RecordingConfig:
     """Configuration for audio recording settings."""

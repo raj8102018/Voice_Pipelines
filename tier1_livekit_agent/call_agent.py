@@ -15,7 +15,7 @@ from datetime import datetime
 
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from shared.config import config
-from shared.database import lead_manager, session_manager
+from shared.database import lead_manager, session_manager, client_metrics_manager
 from shared.models.lead import LeadStatus, CallOutcome
 from recording_config import RecordingConfig
 
@@ -56,6 +56,7 @@ class OutboundCaller(Agent):
         self.call_id = None
         self.lead_id = None
         self.session_id = None
+        self.client_id = None  # Add client_id attribute for database operations
         
     def _build_instructions(self, lead_context: Optional[dict]) -> str:
         """Build agent instructions based on lead context."""
@@ -107,6 +108,19 @@ class OutboundCaller(Agent):
                     next_actions=["Follow up as needed"]
                 )
                 logger.info(f"Call {self.call_id} completed in database")
+                
+                # Track call completion metrics
+                if self.client_id:
+                    try:
+                        await client_metrics_manager.track_call_completion(
+                            client_id=self.client_id,
+                            call_id=self.call_id,
+                            outcome=CallOutcome.SUCCESSFUL,
+                            lead_id=self.lead_id
+                        )
+                        logger.info(f"✅ Tracked call completion metrics for client {self.client_id}")
+                    except Exception as e:
+                        logger.error(f"❌ Error tracking call completion metrics: {e}")
             except Exception as e:
                 logger.error(f"Error completing call in database: {e}")
         
@@ -148,6 +162,21 @@ class OutboundCaller(Agent):
             
             if success:
                 logger.info(f"Updated lead {self.lead_id} status to {status}")
+                
+                # Track lead status change metrics
+                if self.client_id:
+                    try:
+                        await client_metrics_manager.track_lead_status_change(
+                            client_id=self.client_id,
+                            lead_id=self.lead_id,
+                            old_status="unknown",  # We don't have the old status, so use "unknown"
+                            new_status=status,
+                            notes=notes
+                        )
+                        logger.info(f"✅ Tracked lead status change metrics for client {self.client_id}")
+                    except Exception as e:
+                        logger.error(f"❌ Error tracking lead status change metrics: {e}")
+                
                 return f"Successfully updated lead status to {status}"
             else:
                 return f"Failed to update lead status to {status}"
@@ -196,7 +225,8 @@ class OutboundCaller(Agent):
                     call_id=self.call_id,
                     role="user",
                     content=message,
-                    confidence=confidence
+                    confidence=confidence,
+                    client_id=self.client_id
                 )
                 logger.info(f"✅ DEBUG: Successfully logged user message to database")
             except Exception as e:
@@ -212,7 +242,8 @@ class OutboundCaller(Agent):
                 await lead_manager.add_conversation_message(
                     call_id=self.call_id,
                     role="assistant",
-                    content=message
+                    content=message,
+                    client_id=self.client_id
                 )
                 logger.info(f"✅ DEBUG: Successfully logged assistant message to database")
             except Exception as e:
@@ -229,9 +260,23 @@ class OutboundCaller(Agent):
                     call_id=self.call_id,
                     role=role,
                     content=content,
-                    confidence=confidence
+                    confidence=confidence,
+                    client_id=self.client_id
                 )
                 logger.info(f"✅ DEBUG: Successfully manually logged {role} message to database")
+                
+                # Track conversation message metrics
+                if self.client_id:
+                    try:
+                        await client_metrics_manager.track_conversation_message(
+                            client_id=self.client_id,
+                            call_id=self.call_id,
+                            message_count=1,
+                            role=role
+                        )
+                        logger.info(f"✅ Tracked conversation message metrics for client {self.client_id}")
+                    except Exception as e:
+                        logger.error(f"❌ Error tracking conversation message metrics: {e}")
             except Exception as e:
                 logger.error(f"❌ DEBUG: Error manually logging {role} message: {e}")
                 import traceback
@@ -258,7 +303,8 @@ class OutboundCaller(Agent):
             await lead_manager.add_conversation_message(
                 call_id=self.call_id,
                 role=role,
-                content=content
+                content=content,
+                client_id=self.client_id
             )
             
             logger.info(f"✅ DEBUG: Successfully auto-logged {role} message to database")
@@ -276,7 +322,8 @@ class OutboundCaller(Agent):
                 await lead_manager.add_conversation_message(
                     call_id=self.call_id,
                     role="user",
-                    content=text
+                    content=text,
+                    client_id=self.client_id
                 )
                 logger.info(f"✅ DEBUG: Successfully logged user speech to database")
             except Exception as e:
@@ -292,7 +339,8 @@ class OutboundCaller(Agent):
                 await lead_manager.add_conversation_message(
                     call_id=self.call_id,
                     role="assistant",
-                    content=text
+                    content=text,
+                    client_id=self.client_id
                 )
                 logger.info(f"✅ DEBUG: Successfully logged agent speech to database")
             except Exception as e:
@@ -329,6 +377,7 @@ async def entrypoint(ctx: JobContext):
     try:
         await lead_manager.initialize()
         await session_manager.initialize()
+        await client_metrics_manager.initialize()
         logger.info("Database initialized successfully")
     except Exception as e:
         logger.error(f"Failed to initialize database: {e}")
@@ -361,14 +410,22 @@ async def entrypoint(ctx: JobContext):
 
     # Create call record
     call_id = None
+    session_id = None  # Initialize session_id to avoid UnboundLocalError
     if lead_id:
         try:
+            # Get the lead to extract client_id
+            lead = await lead_manager.get_lead(lead_id)
+            if not lead:
+                logger.error(f"Lead {lead_id} not found")
+                return
+            
             call_data = {
                 "lead_id": lead_id,
                 "room_name": ctx.room.name,
                 "purpose": call_purpose,
                 "outcome": CallOutcome.SUCCESSFUL,  # Will be updated when call completes
-                "agent_name": "outbound-caller"
+                "agent_name": "outbound-caller",
+                "client_id": lead.client_id  # Add the missing client_id
             }
             
             call_record = await lead_manager.create_call_record(call_data)
@@ -379,6 +436,9 @@ async def entrypoint(ctx: JobContext):
             try:
                 session_record = await session_manager.create_session(
                     tier="tier1",
+                    client_id=lead.client_id,  # Add the missing client_id
+                    lead_id=lead_id,  # Add lead_id to session
+                    call_id=call_id,  # Add call_id to session
                     agent_name="outbound-caller",
                     room_name=ctx.room.name,
                     conversation_id=call_id,
@@ -401,8 +461,27 @@ async def entrypoint(ctx: JobContext):
         logger.info("Waiting for a participant to join...")
         participant = await asyncio.wait_for(ctx.wait_for_participant(), timeout=30)
         logger.info(f"Participant '{participant.identity}' has joined the room.")
+        
+        # Now that we've confirmed the lead joined the call, update their status to "contacted"
+        logger.info(f"🔍 DEBUG: About to update lead status. lead_id: {lead_id}, type: {type(lead_id)}")
+        if lead_id:
+            try:
+                logger.info(f"🔍 DEBUG: Calling lead_manager.update_lead_status with lead_id: {lead_id}")
+                await lead_manager.update_lead_status(
+                    lead_id=lead_id,
+                    status=LeadStatus.CONTACTED,
+                    notes=f"Lead joined call in room {ctx.room.name}"
+                )
+                logger.info(f"✅ Updated lead {lead_id} status to contacted - they joined the call")
+            except Exception as e:
+                logger.error(f"❌ Error updating lead status: {e}")
+                import traceback
+                traceback.print_exc()
+        else:
+            logger.warning(f"⚠️ DEBUG: lead_id is None or falsy, cannot update lead status")
     except asyncio.TimeoutError:
         logger.error("Timed out waiting for a participant to join. Shutting down.")
+        # Don't update lead status since they never joined
         await ctx.api.room.delete_room(api.DeleteRoomRequest(room=ctx.room.name))
         return
 
@@ -502,6 +581,7 @@ async def entrypoint(ctx: JobContext):
     agent.call_id = call_id
     agent.lead_id = lead_id
     agent.session_id = session_id
+    agent.client_id = lead.client_id if lead else None  # Add client_id for database operations
 
     # Start the agent session with transcription enabled
     await session.start(
@@ -545,7 +625,8 @@ async def entrypoint(ctx: JobContext):
                             await lead_manager.add_conversation_message(
                                 call_id=call_id,
                                 role=role,
-                                content=content
+                                content=content,
+                                client_id=agent.client_id  # Use agent.client_id instead of lead.client_id
                             )
                             logger.info(f"✅ DEBUG: Saved history item - {role}: {content[:50]}...")
                         except Exception as e:
@@ -599,295 +680,5 @@ if __name__ == "__main__":
                 agent_name="outbound-caller", initialize_process_timeout=180.0
             )
         )
-                    # TimedString with timing info
-                    logger.info(f"🔍 DEBUG: Transcription timing: '{chunk}' ({chunk.start_time}s - {chunk.end_time}s)")
-                else:
-                    # Regular string
-                    logger.info(f"🔍 DEBUG: Transcription: '{chunk}'")
-                
-                yield chunk
-                
-        except Exception as e:
-            logger.error(f"❌ DEBUG: Error in transcription node: {e}")
-            import traceback
-            traceback.print_exc()
-            yield text
 
 
-async def entrypoint(ctx: JobContext):
-    logger.info(f"Agent starting job for room {ctx.room.name}")
-    
-    # Initialize database
-    try:
-        await lead_manager.initialize()
-        await session_manager.initialize()
-        logger.info("Database initialized successfully")
-    except Exception as e:
-        logger.error(f"Failed to initialize database: {e}")
-        return
-    
-    await ctx.connect()
-    logger.info(f"Agent connected to room {ctx.room.name}")
-
-    # Extract lead context from room metadata
-    lead_context = None
-    lead_id = None
-    call_purpose = "Initial contact"
-    
-    if ctx.room.metadata:
-        try:
-            metadata = json.loads(ctx.room.metadata)
-            lead_id = metadata.get('lead_id')
-            call_purpose = metadata.get('call_purpose', 'Initial contact')
-            
-            if lead_id:
-                # Build lead context
-                lead_context = await lead_manager.build_lead_context(
-                    lead_id=lead_id,
-                    call_purpose=call_purpose,
-                    call_type="outbound"
-                )
-                logger.info(f"Built lead context for lead {lead_id}")
-        except Exception as e:
-            logger.error(f"Error parsing room metadata: {e}")
-
-    # Create call record
-    call_id = None
-    if lead_id:
-        try:
-            call_data = {
-                "lead_id": lead_id,
-                "room_name": ctx.room.name,
-                "purpose": call_purpose,
-                "outcome": CallOutcome.SUCCESSFUL,  # Will be updated when call completes
-                "agent_name": "outbound-caller"
-            }
-            
-            call_record = await lead_manager.create_call_record(call_data)
-            call_id = call_record.id
-            logger.info(f"Created call record {call_id}")
-            
-            # Create session record
-            try:
-                session_record = await session_manager.create_session(
-                    tier="tier1",
-                    agent_name="outbound-caller",
-                    room_name=ctx.room.name,
-                    conversation_id=call_id,
-                    metadata={
-                        "lead_id": lead_id,
-                        "call_purpose": call_purpose,
-                        "call_type": "outbound"
-                    }
-                )
-                session_id = session_record.session_id
-                logger.info(f"Created session record {session_id}")
-            except Exception as e:
-                logger.error(f"Error creating session record: {e}")
-                session_id = None
-        except Exception as e:
-            logger.error(f"Error creating call record: {e}")
-
-    # FIX: Wait for the SIP participant to join before starting the agent session
-    try:
-        logger.info("Waiting for a participant to join...")
-        participant = await asyncio.wait_for(ctx.wait_for_participant(), timeout=30)
-        logger.info(f"Participant '{participant.identity}' has joined the room.")
-    except asyncio.TimeoutError:
-        logger.error("Timed out waiting for a participant to join. Shutting down.")
-        await ctx.api.room.delete_room(api.DeleteRoomRequest(room=ctx.room.name))
-        return
-
-    # Set up audio recording using LiveKit Egress
-    logger.info(f"🎙️ Setting up audio recording for room: {ctx.room.name}")
-    
-    # Get storage configuration
-    storage_config = RecordingConfig.get_storage_config()
-    filepath = f"{RecordingConfig.FILE_PREFIX}/{ctx.room.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.ogg"
-    
-    # Create file output with cloud storage if configured
-    file_output = api.EncodedFileOutput(
-        file_type=api.EncodedFileType.OGG,  # OGG format for good audio quality
-        filepath=filepath,
-    )
-    
-    # Add cloud storage configuration if available
-    if storage_config:
-        if storage_config["type"] == "s3":
-            file_output.s3 = api.S3Upload(
-                bucket=storage_config["bucket"],
-                region=storage_config["region"],
-                access_key=storage_config["access_key"],
-                secret_key=storage_config["secret_key"],
-            )
-            logger.info(f"✅ Configured S3 storage: {storage_config['bucket']}")
-        elif storage_config["type"] == "gcs":
-            # Read GCS credentials file
-            with open(storage_config["credentials_file"], "r") as f:
-                credentials = f.read()
-            file_output.gcp = api.GCPUpload(
-                credentials=credentials,
-                bucket=storage_config["bucket"],
-            )
-            logger.info(f"✅ Configured GCS storage: {storage_config['bucket']}")
-        elif storage_config["type"] == "azure":
-            file_output.azure = api.AzureBlobUpload(
-                account_name=storage_config["account_name"],
-                account_key=storage_config["account_key"],
-                container_name=storage_config["container"],
-            )
-            logger.info(f"✅ Configured Azure storage: {storage_config['container']}")
-    
-    # Create recording request using correct API structure from LiveKit docs
-    recording_req = api.RoomCompositeEgressRequest(
-        room_name=ctx.room.name,
-        audio_only=RecordingConfig.AUDIO_ONLY,  # Record only audio for voice calls
-        file_outputs=[file_output],  # Use file_outputs list as per official docs
-    )
-    
-    # Start the recording
-    try:
-        lkapi = api.LiveKitAPI()
-        recording_response = await lkapi.egress.start_room_composite_egress(recording_req)
-        logger.info(f"✅ Audio recording started successfully. Egress ID: {recording_response.egress_id}")
-        
-        # Store egress ID for cleanup
-        egress_id = recording_response.egress_id
-        
-        # Add cleanup callback to stop recording when session ends
-        async def stop_recording():
-            """Stop the audio recording when session ends."""
-            try:
-                await lkapi.egress.stop_egress(api.StopEgressRequest(egress_id=egress_id))
-                logger.info(f"✅ Audio recording stopped successfully. Egress ID: {egress_id}")
-            except Exception as e:
-                logger.warning(f"⚠️ Could not stop recording (may have already ended): {e}")
-            finally:
-                await lkapi.aclose()
-        
-        # Register recording cleanup callback
-        ctx.add_shutdown_callback(stop_recording)
-        
-    except Exception as e:
-        logger.error(f"❌ Failed to start audio recording: {e}")
-        logger.info("🔄 Continuing without audio recording...")
-        logger.info("💡 Note: Audio recording requires LiveKit Egress service to be enabled")
-        # Continue without recording if it fails
-    
-    # Now that a participant is present, we can safely start the session
-    session = AgentSession(
-        stt=deepgram.STT(model="nova-2", language="multi"),
-        llm=openai.LLM(model=config.OPENAI_MODEL),
-        tts=cartesia.TTS(model="sonic-english", voice="f786b574-daa5-4673-aa0c-cbe3e8534c02"),
-        vad=silero.VAD.load(),
-        turn_detection=MultilingualModel(),
-        use_tts_aligned_transcript=True,  # Enable TTS-aligned transcription for better sync
-        # Optimize for faster response times
-        allow_interruptions=True,  # Allow user to interrupt agent
-        min_interruption_duration=0.2,  # Very low interruption threshold
-        min_endpointing_delay=0.2,  # Very low endpointing delay
-        max_endpointing_delay=2.0,  # Reduced max endpointing delay
-    )
-
-    # Create agent with lead context
-    agent = OutboundCaller(lead_context=lead_context.model_dump() if lead_context else None)
-    agent.call_id = call_id
-    agent.lead_id = lead_id
-    agent.session_id = session_id
-
-    # Start the agent session with transcription enabled
-    await session.start(
-        agent=agent,
-        room=ctx.room,
-        room_input_options=RoomInputOptions(
-            noise_cancellation=noise_cancellation.BVCTelephony(),
-        ),
-        room_output_options=RoomOutputOptions(
-            transcription_enabled=True,  # Enable transcription output
-            sync_transcription=True,     # Sync transcription with speech
-        ),
-    )
-    
-    # Configure for immediate response
-    logger.info("⚡ Configuring agent for immediate response...")
-    
-    # Add shutdown callback to save session history
-    async def save_session_history():
-        """Save session history to database when session ends."""
-        try:
-            if session.history and call_id:
-                logger.info(f"🔍 DEBUG: Saving session history for call {call_id}")
-                history_dict = session.history.to_dict()
-                logger.info(f"🔍 DEBUG: Session history: {history_dict}")
-                
-                # Log each conversation item from history
-                for item in history_dict.get('items', []):
-                    role = item.get('role', 'unknown')
-                    content = item.get('content', '')
-                    timestamp = item.get('timestamp')
-                    
-                    # Handle content that might be a list
-                    if isinstance(content, list):
-                        content = ' '.join(content) if content else ''
-                    elif not isinstance(content, str):
-                        content = str(content) if content else ''
-                    
-                    if content and role in ['user', 'assistant']:
-                        try:
-                            await lead_manager.add_conversation_message(
-                                call_id=call_id,
-                                role=role,
-                                content=content
-                            )
-                            logger.info(f"✅ DEBUG: Saved history item - {role}: {content[:50]}...")
-                        except Exception as e:
-                            logger.error(f"❌ DEBUG: Failed to save history item: {e}")
-                            logger.error(f"❌ DEBUG: Content type: {type(content)}, Content: {content}")
-                
-                logger.info(f"✅ DEBUG: Successfully saved session history to database")
-        except Exception as e:
-            logger.error(f"❌ DEBUG: Error saving session history: {e}")
-            import traceback
-            traceback.print_exc()
-    
-    # Register shutdown callback
-    ctx.add_shutdown_callback(save_session_history)
-    
-    # Add event listeners for session state changes
-    @session.on("user_state_changed")
-    def on_user_state_changed(ev: UserStateChangedEvent):
-        logger.info(f"🔍 DEBUG: User state changed: {ev.new_state}")
-    
-    @session.on("agent_state_changed")
-    def on_agent_state_changed(ev: AgentStateChangedEvent):
-        logger.info(f"🔍 DEBUG: Agent state changed: {ev.new_state}")
-    
-    # Add an initial greeting from the agent
-    logger.info("Agent session started. Generating initial greeting.")
-    
-    # Log initial greeting manually (fallback since transcription events might not work)
-    if call_id:
-        try:
-            initial_greeting = "Hello! Thank you for your time. I'm calling on behalf of our company to discuss how we can help your business. How are you doing today?"
-            await agent.log_message_manually("assistant", initial_greeting)
-            logger.info("✅ Logged initial greeting manually")
-        except Exception as e:
-            logger.error(f"Error logging initial greeting: {e}")
-    
-    await session.generate_reply(instructions="Greet the user and offer your assistance.")
-
-
-if __name__ == "__main__":
-    # Check for required environment variables for the agent
-    if not (os.environ.get("LIVEKIT_URL") and
-            os.environ.get("LIVEKIT_API_KEY") and
-            os.environ.get("LIVEKIT_API_SECRET")):
-        print("⚠️ Missing required LiveKit environment variables.")
-    else:
-        # Run the agent worker
-        cli.run_app(
-            WorkerOptions(
-                entrypoint_fnc=entrypoint,
-                agent_name="outbound-caller", initialize_process_timeout=180.0
-            )
-        )

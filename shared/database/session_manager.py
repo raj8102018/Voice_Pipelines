@@ -35,6 +35,9 @@ class SessionManager:
 
     async def create_session(self, 
                            tier: str,
+                           client_id: str,  # Add client_id parameter
+                           lead_id: Optional[str] = None,  # Add lead_id parameter
+                           call_id: Optional[str] = None,  # Add call_id parameter
                            agent_name: Optional[str] = None,
                            room_name: Optional[str] = None,
                            user_id: Optional[str] = None,
@@ -45,6 +48,9 @@ class SessionManager:
             session_id = str(uuid4())
             session = Session(
                 session_id=session_id,
+                client_id=client_id,  # Add client_id
+                lead_id=lead_id,  # Add lead_id
+                call_id=call_id,  # Add call_id
                 user_id=user_id,
                 conversation_id=conversation_id,
                 tier=tier,

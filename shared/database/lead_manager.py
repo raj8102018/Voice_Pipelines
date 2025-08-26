@@ -350,7 +350,7 @@ class LeadManager:
     # =============================================================================
     
     async def add_conversation_message(self, call_id: str, role: str, content: str, 
-                                      confidence: Optional[float] = None) -> ConversationMessage:
+                                      confidence: Optional[float] = None, client_id: Optional[str] = None) -> ConversationMessage:
         """Add a conversation message to a call."""
         try:
             # Use only the columns that exist in the current table
@@ -377,7 +377,8 @@ class LeadManager:
                 role=role,
                 content=content,
                 timestamp=message_data['timestamp'],
-                confidence=confidence
+                confidence=confidence,
+                client_id=client_id  # Add the missing client_id field
             )
             
             # Store in Supabase
@@ -394,6 +395,10 @@ class LeadManager:
                 # Add confidence if provided
                 if confidence is not None:
                     message_dict['confidence'] = confidence
+                
+                # Add client_id if provided
+                if client_id:
+                    message_dict['client_id'] = client_id
                 
                 response = self.supabase_client.client.table("conversation_messages").insert(message_dict).execute()
                 if response.data:

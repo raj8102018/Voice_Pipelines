@@ -25,6 +25,8 @@ class Session(BaseModel):
     
     session_id: str = Field(..., description="Unique session ID")
     client_id: str = Field(..., description="Associated client ID")
+    lead_id: Optional[str] = Field(None, description="Associated lead ID")
+    call_id: Optional[str] = Field(None, description="Associated call ID")
     user_id: Optional[str] = Field(None, description="User ID if authenticated")
     conversation_id: Optional[str] = Field(None, description="Associated conversation ID")
     tier: str = Field(..., description="Tier of the voice agent (tier1, tier2, tier3)")
@@ -66,6 +68,9 @@ class Session(BaseModel):
         """Convert session to dictionary."""
         return {
             "session_id": self.session_id,
+            "client_id": self.client_id,  # Add client_id to database insert
+            "lead_id": self.lead_id,  # Add lead_id to database insert
+            "call_id": self.call_id,  # Add call_id to database insert
             "user_id": self.user_id,
             "conversation_id": self.conversation_id,
             "tier": self.tier,
