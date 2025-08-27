@@ -1,0 +1,21 @@
+# LiveKit Egress Configuration
+# Based on official LiveKit documentation
+
+# Required fields
+api_key: "APIgLuFKJNnx8uZ"
+api_secret: "uPXe8v7geOOUoPpDcUMxbgY6xX"
+ws_url: "wss://pravidhi-6pg4q80c.livekit.cloud"
+
+# Redis configuration
+redis:
+  address: "redis:6379"
+
+# Optional fields
+health_port: 8081
+log_level: "info"
+prometheus_port: 9090
+
+# GCP storage configuration
+gcp:
+  credentials_json: "/config/gcp-credentials.json"
+  bucket: "livekit_records-pravidhi"

@@ -2,6 +2,11 @@
 #
 # This script defines the conversational agent worker. It waits for a job
 # and, once placed in a room with a user, starts a conversation.
+#
+# TTS Configuration:
+# - Currently using ElevenLabs TTS with Rachel voice (professional female)
+# - Cartesia TTS commented out as backup option
+# - Deepgram TTS with Aura 2 model commented out as backup option
 
 from __future__ import annotations
 
@@ -17,7 +22,7 @@ sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
 from shared.config import config
 from shared.database import lead_manager, session_manager, client_metrics_manager, audit_logs_manager
 from shared.models.lead import LeadStatus, CallOutcome
-from recording_config import RecordingConfig
+
 
 from livekit import rtc, api
 from livekit.agents import (
@@ -40,6 +45,7 @@ from livekit.plugins import (
     cartesia,
     silero,
     noise_cancellation,
+    elevenlabs,
 )
 from livekit.plugins.turn_detector.multilingual import MultilingualModel
 
@@ -560,87 +566,104 @@ async def entrypoint(ctx: JobContext):
         await ctx.api.room.delete_room(api.DeleteRoomRequest(room=ctx.room.name))
         return
 
-    # Set up audio recording using LiveKit Egress
+    # Set up audio recording using LiveKit Egress with GCP storage
     logger.info(f"🎙️ Setting up audio recording for room: {ctx.room.name}")
     
-    # Get storage configuration
-    storage_config = RecordingConfig.get_storage_config()
-    filepath = f"{RecordingConfig.FILE_PREFIX}/{ctx.room.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.ogg"
+    # GCP Storage Configuration
+    gcp_bucket = os.getenv("GCP_BUCKET_NAME")
+    gcp_credentials_file = os.getenv("GCP_CREDENTIALS_FILE", "gcp-credentials.json")
     
-    # Create file output with cloud storage if configured
-    file_output = api.EncodedFileOutput(
-        file_type=api.EncodedFileType.OGG,  # OGG format for good audio quality
-        filepath=filepath,
-    )
-    
-    # Add cloud storage configuration if available
-    if storage_config:
-        if storage_config["type"] == "s3":
-            file_output.s3 = api.S3Upload(
-                bucket=storage_config["bucket"],
-                region=storage_config["region"],
-                access_key=storage_config["access_key"],
-                secret_key=storage_config["secret_key"],
-            )
-            logger.info(f"✅ Configured S3 storage: {storage_config['bucket']}")
-        elif storage_config["type"] == "gcs":
+    if gcp_bucket and os.path.exists(gcp_credentials_file):
+        try:
             # Read GCS credentials file
-            with open(storage_config["credentials_file"], "r") as f:
+            with open(gcp_credentials_file, "r") as f:
                 credentials = f.read()
-            file_output.gcp = api.GCPUpload(
-                credentials=credentials,
-                bucket=storage_config["bucket"],
+            
+            # Create file output for GCP storage
+            filepath = f"recordings/{ctx.room.name}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.mp4"
+            file_output = api.EncodedFileOutput(
+                file_type=api.EncodedFileType.MP4,  # MP4 format for better compatibility
+                filepath=filepath,
+                gcp=api.GCPUpload(
+                    credentials=credentials,
+                    bucket=gcp_bucket,
+                )
             )
-            logger.info(f"✅ Configured GCS storage: {storage_config['bucket']}")
-        elif storage_config["type"] == "azure":
-            file_output.azure = api.AzureBlobUpload(
-                account_name=storage_config["account_name"],
-                account_key=storage_config["account_key"],
-                container_name=storage_config["container"],
-            )
-            logger.info(f"✅ Configured Azure storage: {storage_config['container']}")
-    
-    # Create recording request using correct API structure from LiveKit docs
-    recording_req = api.RoomCompositeEgressRequest(
-        room_name=ctx.room.name,
-        audio_only=RecordingConfig.AUDIO_ONLY,  # Record only audio for voice calls
-        file_outputs=[file_output],  # Use file_outputs list as per official docs
-    )
-    
-    # Start the recording
-    try:
-        lkapi = api.LiveKitAPI()
-        recording_response = await lkapi.egress.start_room_composite_egress(recording_req)
-        logger.info(f"✅ Audio recording started successfully. Egress ID: {recording_response.egress_id}")
-        
-        # Store egress ID for cleanup
-        egress_id = recording_response.egress_id
-        
-        # Add cleanup callback to stop recording when session ends
-        async def stop_recording():
-            """Stop the audio recording when session ends."""
+            
+            logger.info(f"✅ Configured GCP storage: {gcp_bucket}")
+            logger.info(f"✅ Recording will be saved to: gs://{gcp_bucket}/{filepath}")
+            
+            # Start recording using LiveKit API
             try:
-                await lkapi.egress.stop_egress(api.StopEgressRequest(egress_id=egress_id))
-                logger.info(f"✅ Audio recording stopped successfully. Egress ID: {egress_id}")
+                logger.info(f"🔧 Creating LiveKit API instance...")
+                lkapi = api.LiveKitAPI()
+                logger.info(f"🔧 LiveKit API instance created successfully")
+                
+                # Create recording request using the correct API structure
+                recording_req = api.RoomCompositeEgressRequest(
+                    room_name=ctx.room.name,
+                    audio_only=True,
+                    file_outputs=[file_output],  # Use only file_outputs as per LiveKit docs
+                )
+                
+                logger.info(f"🔧 Created recording request:")
+                logger.info(f"   Room: {recording_req.room_name}")
+                logger.info(f"   Audio only: {recording_req.audio_only}")
+                logger.info(f"   File outputs count: {len(recording_req.file_outputs) if recording_req.file_outputs else 0}")
+                logger.info(f"   GCP Bucket: {gcp_bucket}")
+                logger.info(f"   File path: {filepath}")
+                
+                logger.info(f"🔧 Starting room composite egress...")
+                recording_response = await lkapi.egress.start_room_composite_egress(recording_req)
+                logger.info(f"✅ Audio recording started successfully. Egress ID: {recording_response.egress_id}")
+                
+                # Store egress ID for cleanup
+                egress_id = recording_response.egress_id
+                
+                # Add cleanup callback to stop recording when session ends
+                async def stop_recording():
+                    """Stop the audio recording when session ends."""
+                    try:
+                        await lkapi.egress.stop_egress(api.StopEgressRequest(egress_id=egress_id))
+                        logger.info(f"✅ Audio recording stopped successfully. Egress ID: {egress_id}")
+                    except Exception as e:
+                        logger.warning(f"⚠️ Could not stop recording (may have already ended): {e}")
+                    finally:
+                        await lkapi.aclose()
+                
+                # Register recording cleanup callback
+                ctx.add_shutdown_callback(stop_recording)
+                
             except Exception as e:
-                logger.warning(f"⚠️ Could not stop recording (may have already ended): {e}")
-            finally:
-                await lkapi.aclose()
-        
-        # Register recording cleanup callback
-        ctx.add_shutdown_callback(stop_recording)
-        
-    except Exception as e:
-        logger.error(f"❌ Failed to start audio recording: {e}")
-        logger.info("🔄 Continuing without audio recording...")
-        logger.info("💡 Note: Audio recording requires LiveKit Egress service to be enabled")
-        # Continue without recording if it fails
+                logger.error(f"❌ Failed to start audio recording: {e}")
+                logger.info("🔄 Continuing without audio recording...")
+                logger.info("💡 Note: Audio recording requires LiveKit Egress service to be enabled")
+                # Continue without recording if it fails
+        except Exception as e:
+            logger.error(f"❌ Error setting up GCP storage: {e}")
+            logger.info("🔄 Continuing without audio recording...")
+    else:
+        logger.warning("⚠️ GCP storage not configured. Skipping audio recording.")
+        logger.info("💡 Set GCP_BUCKET_NAME and ensure gcp-credentials.json exists for recording")
     
     # Now that a participant is present, we can safely start the session
     session = AgentSession(
         stt=deepgram.STT(model="nova-2", language="multi"),
         llm=openai.LLM(model=config.OPENAI_MODEL),
-        tts=cartesia.TTS(model="sonic-english", voice="f786b574-daa5-4673-aa0c-cbe3e8534c02"),
+        # TTS Configuration - Currently using ElevenLabs
+        tts=elevenlabs.TTS(
+            api_key=os.getenv("ELEVENLABS_TTS_API_KEY"),
+            voice_id="21m00Tcm4TlvDq8ikWAM",  # Rachel - Professional female voice
+            model="eleven_monolingual_v1"   # High quality, low latency model
+        ),
+        
+        # Alternative TTS options (commented out):
+        # Cartesia TTS (commented out)
+        # tts=cartesia.TTS(model="sonic-english", voice="f786b574-daa5-4673-aa0c-cbe3e8534c02"),
+        
+        # Deepgram TTS with Aura 2 model (commented out)
+        # tts=deepgram.TTS(model="aura-2-thalia-en"),
+        
         vad=silero.VAD.load(),
         turn_detection=MultilingualModel(),
         use_tts_aligned_transcript=True,  # Enable TTS-aligned transcription for better sync
