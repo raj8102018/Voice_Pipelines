@@ -1,0 +1,6 @@
+# Shared Knowledge System Dependencies
+PyPDF2
+google-generativeai
+
+# Vector Search Dependencies
+# Note: pgvector is handled by Supabase, no Python package needed

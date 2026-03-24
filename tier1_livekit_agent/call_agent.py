@@ -15,6 +15,7 @@ import logging
 import sys
 import os
 import json
+import time
 from typing import Any, Optional
 from datetime import datetime
 
@@ -23,6 +24,8 @@ from shared.config import config
 from shared.database import lead_manager, session_manager, client_metrics_manager, audit_logs_manager
 from shared.models.lead import LeadStatus, CallOutcome
 
+# RAG Integration
+from shared.rag.rag_manager import create_rag_manager
 
 from livekit import rtc, api
 from livekit.agents import (
@@ -38,6 +41,8 @@ from livekit.agents import (
     RoomOutputOptions,
     UserStateChangedEvent,
     AgentStateChangedEvent,
+    ChatContext,
+    ChatMessage,
 )
 from livekit.plugins import (
     deepgram,
@@ -55,6 +60,16 @@ logger.setLevel(logging.INFO)
 
 class OutboundCaller(Agent):
     def __init__(self, lead_context: Optional[dict] = None):
+        # Initialize client context with defaults
+        self._client_context = {
+            "company_name": "Technology Company",  # Default fallback
+            "client_name": "Unknown",
+            "domain": "unknown",
+            "custom_prompt": "Professional voice assistant",
+            "agent_language": "en",
+            "knowledge_summary": "Innovative technology solutions"
+        }
+        
         super().__init__(
             instructions=self._build_instructions(lead_context)
         )
@@ -63,18 +78,266 @@ class OutboundCaller(Agent):
         self.lead_id = None
         self.session_id = None
         self.client_id = None  # Add client_id attribute for database operations
+        self.rag_manager = None  # RAG manager for knowledge base access
         
+    async def initialize_rag(self):
+        """Initialize RAG manager for this agent."""
+        try:
+            if self.client_id:
+                # Add timeout to prevent RAG initialization from blocking
+                import asyncio
+                self.rag_manager = await asyncio.wait_for(
+                    create_rag_manager(),
+                    timeout=10.0  # 10 second timeout for RAG initialization
+                )
+                logger.info(f"✅ RAG manager initialized for client {self.client_id}")
+                
+                # Load client context after RAG initialization
+                await self._load_client_context()
+            else:
+                logger.warning("⚠️ Cannot initialize RAG manager: client_id not set")
+        except asyncio.TimeoutError:
+            logger.warning("⚠️ RAG manager initialization timed out, continuing without RAG")
+            self.rag_manager = None
+        except Exception as e:
+            logger.error(f"❌ Failed to initialize RAG manager: {e}")
+            self.rag_manager = None
+    
+    async def _load_client_context(self):
+        """Dynamically load client context from database and knowledge base."""
+        try:
+            if not self.client_id:
+                logger.warning("⚠️ Cannot load client context: client_id not available")
+                return
+            
+            # Import client manager
+            from shared.database.client_manager import ClientManager
+            client_mgr = ClientManager()
+            await client_mgr.initialize()
+            
+            # Get client information
+            client = await client_mgr.get_client(self.client_id)
+            if client:
+                self._client_context = {
+                    "company_name": client.company_name,
+                    "client_name": client.name,
+                    "domain": client.domain,
+                    "custom_prompt": client.custom_prompt,
+                    "agent_language": client.agent_language
+                }
+                logger.info(f"✅ Loaded client context: {client.company_name}")
+            else:
+                logger.warning(f"⚠️ Client not found for ID: {self.client_id}")
+                self._client_context = {}
+            
+            # Get client knowledge base summary (Tier 1)
+            if self.rag_manager:
+                knowledge_summary = await self.rag_manager.get_client_knowledge_summary(self.client_id)
+                if knowledge_summary:
+                    self._client_context["knowledge_summary"] = knowledge_summary
+                    logger.info(f"✅ Loaded client knowledge summary ({len(knowledge_summary)} chars)")
+                else:
+                    logger.warning("⚠️ No knowledge summary found for client")
+                    self._client_context["knowledge_summary"] = ""
+            else:
+                self._client_context["knowledge_summary"] = ""
+            
+            await client_mgr.close()
+            
+            # Update agent instructions with the new client context using the proper method
+            if hasattr(self, 'lead_context'):
+                new_instructions = self._build_instructions(self.lead_context)
+                await self.update_instructions(new_instructions)
+                logger.info(f"✅ Updated agent instructions with client context: {self._client_context['company_name']}")
+                logger.info(f"🔍 DEBUG: New instructions preview: {new_instructions[:200]}...")
+            else:
+                logger.info(f"🔍 DEBUG: No lead_context available for instruction update")
+            
+        except Exception as e:
+            logger.error(f"❌ Error loading client context: {e}")
+            self._client_context = {
+                "company_name": "Unknown Company",
+                "client_name": "Unknown",
+                "domain": "unknown",
+                "custom_prompt": "Professional voice assistant",
+                "agent_language": "en",
+                "knowledge_summary": ""
+            }
+        
+    async def on_user_turn_completed(
+        self, turn_ctx: ChatContext, new_message: ChatMessage,
+    ) -> None:
+        """Inject RAG context before LLM generation for enhanced responses."""
+        
+        # Update last response time for performance monitoring
+        self._last_response_time = time.time()
+        
+        logger.info(f"🔍 RAG Hook: on_user_turn_completed called")
+        logger.info(f"🔍 RAG Hook: rag_manager exists: {self.rag_manager is not None}")
+        logger.info(f"🔍 RAG Hook: client_id: {self.client_id}")
+        
+        if not self.rag_manager or not self.client_id:
+            logger.warning(f"⚠️ RAG Hook: Missing rag_manager or client_id")
+            return
+        
+        try:
+            # Always inject client context first to ensure agent knows which company it represents
+            if hasattr(self, '_client_context') and self._client_context.get('company_name'):
+                client_context_msg = f"You are representing {self._client_context['company_name']}. Use this company's information in your responses."
+                turn_ctx.add_message(role="system", content=[client_context_msg])
+                logger.info(f"✅ RAG Hook: Injected client context: {self._client_context['company_name']}")
+            else:
+                logger.warning(f"⚠️ RAG Hook: No client context available")
+            
+            # Get RAG context for the user's query
+            # Handle different message content formats
+            if hasattr(new_message, 'text_content'):
+                query = new_message.text_content  # It's a property, not a method
+            elif hasattr(new_message, 'content') and isinstance(new_message.content, list):
+                query = ' '.join(new_message.content)
+            elif hasattr(new_message, 'content'):
+                query = str(new_message.content)
+            else:
+                query = "Unknown query"
+            
+            logger.info(f"🔍 RAG Hook: Query extracted: '{query[:50]}...'")
+            
+            # Check if this is a call end request
+            if any(phrase in query.lower() for phrase in ['end call', 'hang up', 'goodbye', 'bye', 'end the call', 'finish call']):
+                logger.info(f"🔍 RAG Hook: Call end request detected: '{query}'")
+                # Add a message to end the call gracefully
+                turn_ctx.add_message(
+                    role="assistant",
+                    content=["Thank you for your time. I'll end the call now. Have a great day!"]
+                )
+                # Call the simple end call method
+                await self.simple_end_call()
+                return
+            
+            try:
+                # Add timeout to prevent RAG from blocking the conversation
+                import asyncio
+                logger.info(f"🔍 RAG Hook: Calling get_rag_context with client_id: {self.client_id}, query: '{query[:50]}...'")
+                
+                # Reduced timeout for better performance
+                rag_result = await asyncio.wait_for(
+                    self.rag_manager.get_rag_context(
+                        client_id=self.client_id,
+                        query=query,
+                        limit=3
+                    ),
+                    timeout=2.0  # Reduced from 5.0 to 2.0 seconds for faster response
+                )
+                logger.info(f"🔍 RAG Hook: RAG result received: {rag_result}")
+                
+            except asyncio.TimeoutError:
+                logger.warning(f"⚠️ RAG Hook: RAG query timed out after 2 seconds, continuing without RAG")
+                # Add a simple fallback response to prevent hanging
+                turn_ctx.add_message(
+                    role="system",
+                    content=["Note: RAG query timed out, responding with general knowledge"]
+                )
+                return
+            except Exception as e:
+                logger.error(f"❌ RAG Hook: Error calling get_rag_context: {e}")
+                # Add a simple fallback response to prevent hanging
+                turn_ctx.add_message(
+                    role="system",
+                    content=["Note: RAG system encountered an error, responding with general knowledge"]
+                )
+                return
+            
+            # Validate RAG result structure
+            if not isinstance(rag_result, dict):
+                logger.error(f"❌ RAG Hook: RAG result is not a dictionary: {type(rag_result)}")
+                return
+            
+            if not rag_result.get("success"):
+                logger.warning(f"⚠️ RAG Hook: RAG query was not successful: {rag_result}")
+                return
+            
+            if not rag_result.get("context"):
+                logger.info(f"ℹ️ RAG Hook: No context found in RAG result")
+                return
+            
+            if rag_result["success"] and rag_result["context"]:
+                try:
+                    # Inject context into chat context for LLM using proper method
+                    context_message = f"Company knowledge base context: {rag_result['context']}"
+                    turn_ctx.add_message(
+                        role="system",
+                        content=[context_message]
+                    )
+                    
+                    # Note: update_chat_ctx is not a standard LiveKit method
+                    # The context is already added to turn_ctx, which will be processed by LiveKit
+                    logger.info(f"✅ RAG context added to turn_ctx")
+                    
+                    logger.info(f"✅ RAG context injected: {rag_result['context_count']} sources")
+                    logger.info(f"📋 Context sources: {', '.join(rag_result['context_used'])}")
+                    logger.info(f"📝 Context message length: {len(context_message)} characters")
+                    
+                except Exception as context_error:
+                    logger.error(f"❌ RAG Hook: Error injecting context: {context_error}")
+                    logger.error(f"❌ RAG Hook: Context injection error type: {type(context_error)}")
+                    # Continue without context injection - don't break the conversation
+                
+            else:
+                logger.info(f"ℹ️ No relevant RAG context found for query: '{query[:50]}...'")
+                logger.info(f"🔍 RAG result: {rag_result}")
+                
+        except Exception as e:
+            logger.error(f"⚠️ RAG context injection failed: {e}")
+            logger.error(f"⚠️ RAG Hook: Exception type: {type(e)}")
+            logger.error(f"⚠️ RAG Hook: Exception details: {str(e)}")
+            # Continue without RAG context - don't break the conversation
+        
+    async def cleanup_rag(self):
+        """Cleanup RAG manager."""
+        if self.rag_manager:
+            try:
+                await self.rag_manager.close()
+                logger.info("✅ RAG manager cleaned up")
+            except Exception as e:
+                logger.error(f"❌ Error cleaning up RAG manager: {e}")
+    
+    async def simple_end_call(self):
+        """Simple method to end call from RAG hook."""
+        logger.info("🔍 Simple call ending requested from RAG hook")
+        # This will be handled by the LiveKit framework when the user disconnects
+        # For now, just log the request
+        return
+
+
+
     def _build_instructions(self, lead_context: Optional[dict]) -> str:
         """Build agent instructions based on lead context."""
-        base_instructions = """
-        You are a professional voice assistant for outbound sales calls. 
+        # Get current client context values
+        company_name = self._client_context.get('company_name', 'Technology Company')
+        knowledge_summary = self._client_context.get('knowledge_summary', 'Innovative technology solutions')
+        custom_prompt = self._client_context.get('custom_prompt', 'Professional voice assistant')
+        
+        base_instructions = f"""
+        You are a professional voice assistant for outbound sales calls.
         Your interface is voice. You will be polite, professional, and engaging.
-        Allow the user to end the conversation naturally.
+        
+        COMPANY INFORMATION:
+        - Company Name: {company_name}
+        - Company Description: {knowledge_summary}
+        
+        IMPORTANT: 
+        - Introduce yourself as calling from {company_name}
+        - Be helpful and professional
+        - You have access to company knowledge base through context injection
+        - Keep responses concise and natural for voice conversation
         """
         
         if lead_context:
             lead = lead_context.get('lead', {})
             custom_instructions = lead_context.get('custom_instructions', '')
+            
+            # Debug: Log what's in lead context to understand company name confusion
+            logger.info(f"🔍 DEBUG: Lead context loaded - Lead company: {lead.get('company', 'Unknown')}, Client company: {self._client_context.get('company_name', 'Unknown')}")
             
             personalized_instructions = f"""
             {base_instructions}
@@ -83,13 +346,12 @@ class OutboundCaller(Agent):
             - Name: {lead.get('name', 'Unknown')}
             - Company: {lead.get('company', 'Unknown')}
             - Title: {lead.get('title', 'Unknown')}
-            - Industry: {lead.get('industry', 'Unknown')}
-            - Status: {lead.get('status', 'new')}
             
-            CUSTOM INSTRUCTIONS:
-            {custom_instructions}
-            
-            IMPORTANT: Use the lead's name naturally in conversation and reference their company/role when appropriate.
+            IMPORTANT: 
+            - Use the lead's name naturally in conversation
+            - You are calling FROM {company_name}, not from the lead's company
+            - The lead works at {lead.get('company', 'Unknown')} - this is THEIR company
+            - Be professional and helpful
             """
             return personalized_instructions
         
@@ -645,11 +907,11 @@ async def entrypoint(ctx: JobContext):
     else:
         logger.warning("⚠️ GCP storage not configured. Skipping audio recording.")
         logger.info("💡 Set GCP_BUCKET_NAME and ensure gcp-credentials.json exists for recording")
-    
+
     # Now that a participant is present, we can safely start the session
     session = AgentSession(
         stt=deepgram.STT(model="nova-2", language="multi"),
-        llm=openai.LLM(model=config.OPENAI_MODEL),
+        llm=openai.LLM(model=config.OPENAI_MODEL, timeout=30),  # Add 30 second timeout to prevent hanging
         # TTS Configuration - Currently using ElevenLabs
         tts=elevenlabs.TTS(
             api_key=os.getenv("ELEVENLABS_TTS_API_KEY"),
@@ -672,6 +934,7 @@ async def entrypoint(ctx: JobContext):
         min_interruption_duration=0.2,  # Very low interruption threshold
         min_endpointing_delay=0.2,  # Very low endpointing delay
         max_endpointing_delay=2.0,  # Reduced max endpointing delay
+        preemptive_generation=True,      # Enable preemptive generation for reduced latency
     )
 
     # Create agent with lead context
@@ -680,6 +943,9 @@ async def entrypoint(ctx: JobContext):
     agent.lead_id = lead_id
     agent.session_id = session_id
     agent.client_id = lead.client_id if lead else None  # Add client_id for database operations
+
+    # Initialize RAG manager for the agent
+    await agent.initialize_rag()
 
     # Start the agent session with transcription enabled
     await session.start(
@@ -694,13 +960,33 @@ async def entrypoint(ctx: JobContext):
         ),
     )
     
+    # Note: RAG hook is implemented as an overridden method in the OutboundCaller class
+    # The on_user_turn_completed method will be called automatically by LiveKit
+    
     # Configure for immediate response
     logger.info("⚡ Configuring agent for immediate response...")
     
-    # Add shutdown callback to save session history
+    # Add performance monitoring and fallback
+    async def monitor_agent_performance():
+        """Monitor agent performance and provide fallback responses if needed."""
+        import asyncio
+        while True:
+            await asyncio.sleep(5)  # Check every 5 seconds
+            if hasattr(agent, '_last_response_time'):
+                time_since_response = time.time() - agent._last_response_time
+                if time_since_response > 15:  # If no response for 15 seconds
+                    logger.warning(f"⚠️ Agent has been thinking for {time_since_response:.1f} seconds, this may indicate a hang")
+    
+    # Start performance monitoring in background
+    asyncio.create_task(monitor_agent_performance())
+    
+    # Add shutdown callback to save session history and cleanup RAG
     async def save_session_history():
         """Save session history to database when session ends."""
         try:
+            # Cleanup RAG manager first
+            await agent.cleanup_rag()
+            
             if session.history and call_id:
                 logger.info(f"🔍 DEBUG: Saving session history for call {call_id}")
                 history_dict = session.history.to_dict()
